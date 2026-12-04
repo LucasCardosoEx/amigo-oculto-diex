@@ -8,12 +8,16 @@
 const CFG = window.AO_CONFIG;
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
+const PRINTS = "ao-prints";
+const MAX_PRINTS = 6;
+const printsPendentes = new Map(); // para -> [Blob] (prints escolhidos e ainda não enviados)
+const rascunhos = new Map(); // para -> { titulo, nota } (o que já foi digitado na lista)
 
 let sb = null;
 let session = null;
 let perfis = {}; // id -> { id, nick, avatar }
-let edicao = null; // { ano, fase, prazo, ... } (a mais recente)
-let participantes = []; // linhas de ao_participantes
+let edicao = null; // { ano, fase, prazo, escolheram, versao, ... }
+let participantes = [];
 let pares = []; // antes de encerrar: só a sua linha; depois: todas
 let sugestoes = []; // antes de encerrar: só as suas; depois: todas
 let contagem = null; // { participantes, escolheram }
@@ -22,6 +26,73 @@ let carregou = false;
 let ocupado = false;
 const capas = new Map(); // caminho -> { url, expira }
 let revelados = 0; // passo da revelação (só nesta aba)
+let colunasNovas = true; // false se a atualizacao-1.sql ainda não foi rodada
+
+// ---------------------------------------------------------------------
+//  Guardar preferências no navegador (sem quebrar se estiver bloqueado)
+// ---------------------------------------------------------------------
+function lerLocal(chave) {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+function gravarLocal(chave, valor) {
+  try {
+    localStorage.setItem(chave, valor);
+  } catch {}
+}
+
+// ---------------------------------------------------------------------
+//  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
+// ---------------------------------------------------------------------
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "clique"];
+const audios = {};
+let mudo = lerLocal("ao_mudo") === "1";
+
+function som(nome) {
+  if (mudo) return;
+  try {
+    let a = audios[nome];
+    if (!a) {
+      a = audios[nome] = new Audio(`songs/${nome}.mp3`);
+      a.preload = "auto";
+    }
+    a.currentTime = 0;
+    a.volume = 0.7;
+    const p = a.play();
+    if (p) p.catch(() => {});
+  } catch {}
+}
+
+function alternarSom() {
+  mudo = !mudo;
+  gravarLocal("ao_mudo", mudo ? "1" : "0");
+  if (!mudo) som("clique");
+  renderConta();
+}
+
+// ---------------------------------------------------------------------
+//  Confete (leve, some sozinho; desligado se o sistema pede menos animação)
+// ---------------------------------------------------------------------
+function confete(qtd = 80) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cores = ["#ff4f6d", "#ffc94d", "#3ddc84", "#ffffff", "#9b7bff"];
+  const box = el("div", "confete");
+  for (let i = 0; i < qtd; i++) {
+    const c = el("i");
+    c.style.left = Math.random() * 100 + "vw";
+    c.style.background = cores[i % cores.length];
+    c.style.animationDelay = Math.random() * 0.5 + "s";
+    c.style.animationDuration = 1.8 + Math.random() * 1.6 + "s";
+    c.style.setProperty("--giro", Math.random() * 720 - 360 + "deg");
+    c.style.setProperty("--x", Math.random() * 30 - 15 + "vw");
+    box.append(c);
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 4000);
+}
 
 // ---------------------------------------------------------------------
 //  Utilidades de tela (tudo com textContent: nada do usuário vira HTML)
@@ -60,6 +131,29 @@ function aviso(msg, erro) {
   a.textContent = msg || "";
   a.hidden = !msg;
   a.classList.toggle("err", !!erro);
+}
+
+// Janela de confirmação bonita. Devolve true (confirmou) ou false.
+function pergunta(titulo, texto, { ok = "Confirmar", perigo = false, icone = "🎁" } = {}) {
+  const d = $("#janela-pergunta");
+  $("#pergunta-titulo").textContent = titulo;
+  $("#pergunta-texto").textContent = texto || "";
+  $("#pergunta-icone").textContent = icone;
+  const sim = $("#pergunta-sim");
+  sim.textContent = ok;
+  sim.className = perigo ? "primario perigo-forte" : "primario";
+  return new Promise((resolve) => {
+    const fim = (v) => {
+      d.onclose = null;
+      if (d.open) d.close();
+      resolve(v);
+    };
+    sim.onclick = () => fim(true);
+    $("#pergunta-nao").onclick = () => fim(false);
+    d.onclose = () => fim(false); // Esc
+    d.showModal();
+    sim.focus();
+  });
 }
 
 function perfil(id) {
@@ -116,16 +210,71 @@ function fimDoPrazo() {
   return edicao ? new Date(edicao.prazo + "T23:59:59-03:00") : null;
 }
 
+function prazoPassou() {
+  return edicao && Date.now() > fimDoPrazo().getTime();
+}
+
 function dataBR(iso) {
   const [a, m, d] = iso.split("-");
   return `${d}/${m}/${a}`;
 }
 
+// Datas no mesmo formato do Awards: "12/12 às 20h" (horário de Brasília)
+function textoData(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+  const h = d
+    .toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })
+    .replace(":00", "h")
+    .replace(":", "h");
+  return `${dia} às ${h}`;
+}
+function paraCampoData(iso) {
+  return iso ? new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 16) : "";
+}
+function doCampoData(v) {
+  return v ? new Date(v + ":00-03:00").toISOString() : null;
+}
+const passou = (iso) => !!iso && Date.now() >= new Date(iso).getTime();
+function inscricaoAberta() {
+  return edicao && edicao.fase === "inscricao" && !passou(edicao.inscricao_ate);
+}
+function escolhaAberta() {
+  return edicao && edicao.fase === "sorteado" && !passou(edicao.escolha_ate);
+}
+
+// Cronograma: só aparecem as datas definidas (igual ao prazo do Awards)
+function cronograma() {
+  const itens = [
+    ["Inscrições até", edicao.inscricao_ate && textoData(edicao.inscricao_ate), edicao.fase === "inscricao"],
+    ["Sorteio", edicao.sorteio_em && textoData(edicao.sorteio_em), edicao.fase === "inscricao"],
+    ["Escolha do jogo até", edicao.escolha_ate && textoData(edicao.escolha_ate), edicao.fase === "sorteado"],
+    ["Zerar até", dataBR(edicao.prazo), edicao.fase === "encerrado"],
+  ].filter(([, v]) => v);
+  const ul = el("ul", "cronograma");
+  itens.forEach(([rot, v, agora]) => {
+    const li = el("li", agora ? "agora" : "");
+    li.append(el("span", null, rot), el("b", null, v));
+    ul.append(li);
+  });
+  return ul;
+}
+
 const STATUS = {
   nao_comecou: "Não comecei",
   jogando: "Jogando",
-  zerado: "Zerado",
+  zerado: "Zerei",
+  desistiu: "Desisti",
 };
+
+// Como o status aparece para os outros (no quadro e no relatório)
+function rotuloStatus(s) {
+  if (s === "zerado") return "Zerou";
+  if (s === "jogando") return "Jogando";
+  if (s === "desistiu") return "Desistiu";
+  return prazoPassou() ? "Não zerou" : "Não começou";
+}
 
 const FASES = [
   ["inscricao", "Inscrição"],
@@ -136,15 +285,15 @@ const FASES = [
 // ---------------------------------------------------------------------
 //  Capas: pasta privada, lidas com links assinados que expiram em 1 hora
 // ---------------------------------------------------------------------
-async function carregarCapas(caminhos) {
+async function carregarCapas(caminhos, pasta = BUCKET) {
   const agora = Date.now();
   const faltam = [...new Set(caminhos.filter(Boolean))].filter((c) => {
     const x = capas.get(c);
-    return !x || x.expira < agora + 60_000;
+    return !x || x.expira < agora + 120_000;
   });
   if (!faltam.length) return;
   const { data, error } = await sb.storage
-    .from(BUCKET)
+    .from(pasta)
     .createSignedUrls(faltam, 3600);
   if (error) return console.error(error);
   data.forEach((r) => {
@@ -158,6 +307,7 @@ function imgCapa(caminho, titulo, classe = "") {
   const x = caminho && capas.get(caminho);
   if (x) {
     const i = el("img");
+    i.crossOrigin = "anonymous"; // deixa a mesma imagem ser usada no relatório
     i.src = x.url;
     i.alt = "Capa de " + titulo;
     i.loading = "lazy";
@@ -198,11 +348,7 @@ async function prepararCapa(arquivo) {
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
-  const ctx = c.getContext("2d");
-  const w = fonte.width,
-    h = fonte.height;
-  const s = Math.max(W / w, H / h);
-  ctx.drawImage(fonte, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
+  desenharCobrindo(c.getContext("2d"), fonte, 0, 0, W, H);
   if (fonte.close) fonte.close();
 
   const gerar = (tipo, q) => new Promise((ok) => c.toBlob(ok, tipo, q));
@@ -211,6 +357,43 @@ async function prepararCapa(arquivo) {
   if (blob && blob.size > 900_000) blob = await gerar(blob.type, 0.7);
   if (!blob) throw new Error("Não deu para processar a imagem.");
   return blob;
+}
+
+// Print do jogo: mantém a proporção, lado maior até 1600 px, regravado (sem metadados)
+async function prepararPrint(arquivo) {
+  if (!/^image\/(png|jpeg|webp)$/.test(arquivo.type)) throw new Error("Use imagens PNG, JPG ou WEBP.");
+  if (arquivo.size > 25 * 1024 * 1024) throw new Error("Imagem grande demais (máximo 25 MB).");
+  let fonte;
+  try {
+    fonte = await createImageBitmap(arquivo);
+  } catch {
+    throw new Error("Não deu para abrir essa imagem.");
+  }
+  const s = Math.min(1, 1600 / Math.max(fonte.width, fonte.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(fonte.width * s);
+  c.height = Math.round(fonte.height * s);
+  c.getContext("2d").drawImage(fonte, 0, 0, c.width, c.height);
+  fonte.close();
+  const gerar = (tipo, q) => new Promise((ok) => c.toBlob(ok, tipo, q));
+  let blob = await gerar("image/webp", 0.82);
+  if (!blob || blob.type !== "image/webp") blob = await gerar("image/jpeg", 0.82);
+  if (blob && blob.size > 1_400_000) blob = await gerar(blob.type, 0.65);
+  if (!blob) throw new Error("Não deu para processar a imagem.");
+  return blob;
+}
+
+function verFoto(url) {
+  $("#foto-grande").src = url;
+  $("#janela-foto").showModal();
+}
+
+// Desenha a imagem cobrindo a área inteira (corta o que sobrar), como object-fit: cover
+function desenharCobrindo(ctx, img, x, y, w, h) {
+  const s = Math.max(w / img.width, h / img.height);
+  const dw = img.width * s,
+    dh = img.height * s;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
 
 // ---------------------------------------------------------------------
@@ -238,6 +421,8 @@ function textoErro(e) {
     return "Sem permissão. Entre de novo com o Discord.";
   if (/Failed to fetch|NetworkError/i.test(m))
     return "Sem conexão. Tente de novo.";
+  if (/check constraint/i.test(m))
+    return "O banco ainda não aceita isso. Rode o setup.sql de novo no Supabase.";
   return m || "Algo deu errado. Tente de novo.";
 }
 
@@ -250,7 +435,7 @@ async function salvarPerfil() {
     atualizado_em: new Date().toISOString(),
   };
   perfis[u.id] = p;
-  // o banco do Awards troca nick e foto pelos dados reais do Discord
+  // o banco troca nick e foto pelos dados reais do Discord
   const { error } = await sb.from("perfis").upsert(p);
   if (error) console.error(error);
 }
@@ -267,13 +452,48 @@ async function verificarAdmin() {
   }
 }
 
-async function carregar() {
-  const e = await sb
+const COLS_EDICAO = "ano,fase,prazo,sorteado_em,encerrado_em";
+const COLS_NOVAS = ",escolheram,versao,inscricao_ate,sorteio_em,escolha_ate";
+async function buscarEdicao() {
+  const cols = colunasNovas ? COLS_EDICAO + COLS_NOVAS : COLS_EDICAO;
+  const r = await sb
     .from("ao_edicoes")
-    .select("ano,fase,prazo,sorteado_em,encerrado_em")
+    .select(cols)
     .order("ano", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // sem a atualizacao-1.sql, as colunas novas não existem: segue sem elas
+  if (r.error && colunasNovas && /column|42703/i.test(r.error.message + r.error.code)) {
+    colunasNovas = false;
+    return buscarEdicao();
+  }
+  return r;
+}
+
+let carregando = null;
+let deNovo = false;
+// Carrega tudo. Se pedirem de novo no meio, roda mais uma vez no fim (sem duplicar).
+function carregar() {
+  if (carregando) {
+    deNovo = true;
+    return carregando;
+  }
+  carregando = (async () => {
+    try {
+      await carregarTudo();
+    } finally {
+      carregando = null;
+      if (deNovo) {
+        deNovo = false;
+        carregar();
+      }
+    }
+  })();
+  return carregando;
+}
+
+async function carregarTudo() {
+  const e = await buscarEdicao();
   if (e.error) {
     aviso(
       "Não deu para carregar o amigo oculto. Confira se o setup.sql foi rodado no Supabase.",
@@ -284,14 +504,14 @@ async function carregar() {
     return render();
   }
   aviso("");
-  edicao = e.data;
-  participantes = [];
-  pares = [];
-  sugestoes = [];
-  contagem = null;
+  const novaEdicao = e.data;
+  let np = [],
+    npr = [],
+    nsg = [],
+    nct = null;
 
-  if (edicao) {
-    const ano = edicao.ano;
+  if (novaEdicao) {
+    const ano = novaEdicao.ano;
     const pedidos = [
       sb
         .from("ao_participantes")
@@ -308,54 +528,90 @@ async function carregar() {
           .order("ordem"),
         sb
           .from("ao_sugestoes")
-          .select("id,autor,para,titulo,nota,criado_em")
+          .select(colunasNovas ? "id,autor,para,titulo,nota,criado_em,prints" : "id,autor,para,titulo,nota,criado_em")
           .eq("ano", ano)
           .order("criado_em"),
-        sb.rpc("ao_contagem", { p_ano: ano }),
       );
+      if (novaEdicao.escolheram == null)
+        pedidos.push(sb.rpc("ao_contagem", { p_ano: ano }));
     }
     const [p, pr, sg, ct] = await Promise.all(pedidos);
     if (p.error) console.error(p.error);
-    participantes = p.data || [];
-    if (pr) pares = pr.data || [];
-    if (sg) sugestoes = sg.data || [];
-    if (ct && !ct.error) contagem = ct.data;
+    np = p.data || [];
+    if (pr) npr = pr.data || [];
+    if (sg) nsg = sg.data || [];
+    nct =
+      novaEdicao.escolheram != null
+        ? { participantes: np.length, escolheram: novaEdicao.escolheram }
+        : ct && !ct.error
+          ? ct.data
+          : null;
 
-    // nicks e fotos só de quem aparece na edição
-    const ids = new Set(participantes.map((x) => x.user_id));
-    pares.forEach((x) => (ids.add(x.quem), ids.add(x.tirou)));
-    if (meuId()) ids.delete(meuId());
+    // nicks e fotos só de quem aparece na edição e ainda não está guardado
+    const ids = new Set(np.map((x) => x.user_id));
+    npr.forEach((x) => (ids.add(x.quem), ids.add(x.tirou)));
     const faltam = [...ids].filter((id) => !perfis[id]);
     if (faltam.length) {
-      const r = await sb
-        .from("perfis")
-        .select("id,nick,avatar")
-        .in("id", faltam);
+      const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
       (r.data || []).forEach((x) => (perfis[x.id] = x));
     }
-    if (session) await carregarCapas(pares.map((x) => x.capa));
+    if (session)
+      await Promise.all([
+        carregarCapas(npr.map((x) => x.capa)),
+        carregarCapas(nsg.flatMap((x) => x.prints || []), PRINTS),
+      ]);
   }
+
+  const mudouFase = edicao && novaEdicao && edicao.fase !== novaEdicao.fase;
+  edicao = novaEdicao;
+  participantes = np;
+  pares = npr;
+  sugestoes = nsg;
+  contagem = nct;
   carregou = true;
+  ultimaVersao = edicao ? `${edicao.fase}:${edicao.versao ?? ""}` : "";
+  ultimaCarga = Date.now();
   render();
+  if (mudouFase) {
+    const msgs = {
+      sorteado: "O sorteio saiu! 🎁",
+      encerrado: "O resultado saiu! 🎉",
+      inscricao: "As inscrições foram reabertas.",
+    };
+    toast(msgs[edicao.fase] || "Atualizado.");
+  }
 }
 
+// ---------------------------------------------------------------------
+//  Atualização ao vivo, em três camadas:
+//  1) tempo real do Supabase (avisa na hora)
+//  2) conferência leve a cada 20 s com a aba aberta (só a "versão" da edição)
+//  3) ao voltar para a aba
+// ---------------------------------------------------------------------
+let ultimaVersao = "";
+let ultimaCarga = 0;
 let recarga;
 function agendarRecarga() {
   clearTimeout(recarga);
-  recarga = setTimeout(carregar, 500);
+  recarga = setTimeout(carregar, 400);
 }
 
-async function atualizarContagem() {
-  if (!session || !edicao || edicao.fase !== "sorteado" || document.hidden)
-    return;
-  const { data, error } = await sb.rpc("ao_contagem", { p_ano: edicao.ano });
-  if (error || !data) return;
-  const mudou =
-    !contagem ||
-    data.escolheram !== contagem.escolheram ||
-    data.participantes !== contagem.participantes;
-  contagem = data;
-  if (mudou) render();
+async function conferirVersao() {
+  if (!sb || document.hidden || carregando) return;
+  const r = await buscarEdicao();
+  if (r.error) return;
+  const v = r.data ? `${r.data.fase}:${r.data.versao ?? ""}` : "";
+  // sem a coluna "versao", confere pelo menos a cada minuto
+  const velho = !colunasNovas && Date.now() - ultimaCarga > 60_000;
+  // um prazo (inscrição ou escolha) passou desde a última carga: redesenha
+  const cruzou =
+    edicao &&
+    [edicao.inscricao_ate, edicao.escolha_ate].some(
+      (d) => d && new Date(d).getTime() > ultimaCarga && passou(d),
+    );
+  if (cruzou) return carregar();
+  if (v !== ultimaVersao || velho || (r.data && edicao && r.data.ano !== edicao.ano))
+    carregar();
 }
 
 // ---------------------------------------------------------------------
@@ -373,6 +629,7 @@ async function entrar() {
 }
 
 async function salvarInscricao(form) {
+  const novo = !participo();
   const r = await chamar(
     "ao_salvar_inscricao",
     {
@@ -381,13 +638,16 @@ async function salvarInscricao(form) {
       p_gosta: form.gosta.value,
       p_evita: form.evita.value,
     },
-    participo() ? "Perfil salvo." : "Você está dentro! 🎁",
+    novo ? "Você está dentro! 🎁" : "Perfil salvo.",
   );
-  if (r) carregar();
+  if (r) {
+    som(novo ? "confirmar" : "clique");
+    carregar();
+  }
 }
 
 async function sair() {
-  if (!confirm("Sair desta edição? Suas listas de sugestões também são apagadas."))
+  if (!(await pergunta("Sair desta edição?", "Suas listas de sugestões também são apagadas.", { ok: "Sair", perigo: true, icone: "🚪" })))
     return;
   if (await chamar("ao_sair", { p_ano: edicao.ano }, "Você saiu da edição."))
     carregar();
@@ -396,47 +656,122 @@ async function sair() {
 async function sugerir(para, form) {
   const titulo = form.titulo.value.trim();
   if (!titulo) return form.titulo.focus();
-  const id = await chamar(
-    "ao_sugerir",
-    {
-      p_ano: edicao.ano,
-      p_para: para,
-      p_titulo: titulo,
-      p_nota: form.nota.value,
-    },
-    null,
-  );
-  if (!id) return;
+  if (ocupado) return;
+  const pend = printsPendentes.get(para) || [];
+  const b = form.querySelector("button[type=submit]");
+
+  // 1) envia os prints (se tiver) para a sua pasta
+  const enviados = [];
+  if (pend.length) {
+    b.disabled = true;
+    b.textContent = "Enviando prints…";
+    for (const blob of pend) {
+      const ext = blob.type === "image/webp" ? "webp" : "jpg";
+      const caminho = `${edicao.ano}/${meuId()}/${crypto.randomUUID()}.${ext}`;
+      const r = await sb.storage.from(PRINTS).upload(caminho, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
+      if (r.error) {
+        console.error(r.error);
+        if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
+        b.disabled = false;
+        b.textContent = "Adicionar";
+        return toast("Não deu para enviar os prints. Tente de novo.", true);
+      }
+      enviados.push(caminho);
+    }
+  }
+
+  // 2) cria a sugestão apontando para eles
+  const args = { p_ano: edicao.ano, p_para: para, p_titulo: titulo, p_nota: form.nota.value };
+  if (colunasNovas) args.p_prints = enviados;
+  const id = await chamar("ao_sugerir", args, null);
+  b.disabled = false;
+  b.textContent = "Adicionar";
+  if (!id) {
+    if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
+    return;
+  }
+  som("clique");
+  // mostra na hora usando as imagens que já estão no navegador
+  enviados.forEach((c, k) => capas.set(c, { url: URL.createObjectURL(pend[k]), expira: Date.now() + 3600_000 }));
+  printsPendentes.delete(para);
+  rascunhos.delete(para);
   sugestoes.push({
     id,
     autor: meuId(),
     para,
     titulo: titulo.replace(/\s+/g, " "),
     nota: form.nota.value.trim().replace(/\s+/g, " "),
+    prints: enviados,
     criado_em: new Date().toISOString(),
   });
   form.reset();
-  render();
+  render(true);
   const campo = document.querySelector(`[data-para="${para}"] input[name=titulo]`);
   if (campo) campo.focus();
 }
 
+async function adicionarPrints(para, arquivos) {
+  const lista = printsPendentes.get(para) || [];
+  for (const f of arquivos) {
+    if (lista.length >= MAX_PRINTS) {
+      toast(`No máximo ${MAX_PRINTS} prints por sugestão.`, true);
+      break;
+    }
+    try {
+      lista.push(await prepararPrint(f));
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+  printsPendentes.set(para, lista);
+  render(true);
+}
+
 async function apagarSugestao(id) {
+  const sug = sugestoes.find((s) => s.id === id);
   if (await chamar("ao_apagar_sugestao", { p_id: id }, null)) {
     sugestoes = sugestoes.filter((s) => s.id !== id);
-    render();
+    render(true);
+    // os prints dela ficam soltos: apaga da pasta
+    if (sug && sug.prints && sug.prints.length) sb.storage.from(PRINTS).remove(sug.prints);
   }
 }
 
+// Status: muda na tela na hora e desfaz se o banco recusar
 async function mudarStatus(status) {
-  if (
-    await chamar(
-      "ao_mudar_status",
-      { p_ano: edicao.ano, p_status: status },
-      status === "zerado" ? "Zerou! 🏆" : "Status atualizado.",
-    )
-  )
-    carregar();
+  const meu = pares.find((p) => p.tirou === meuId());
+  if (!meu || meu.status === status) return;
+  if (status === "desistiu" && !(await pergunta("Desistir do jogo?", "No relatório ele aparece em vermelho. Dá para mudar depois.", { ok: "Desisti", perigo: true, icone: "🏳️" })))
+    return;
+  const antes = meu.status;
+  meu.status = status;
+  render(true);
+  const ok = await chamar("ao_mudar_status", { p_ano: edicao.ano, p_status: status }, null);
+  if (!ok) {
+    meu.status = antes;
+    return render(true);
+  }
+  if (status === "zerado") {
+    som("zerou");
+    confete(120);
+    toast("Zerou! 🏆");
+  } else {
+    som("clique");
+    toast("Status atualizado.");
+  }
+}
+
+// ----- Abrir o presente (primeira vez que vê quem tirou) -----
+function chavePresente() {
+  return `ao_abriu_${edicao.ano}_${meuId()}`;
+}
+function abrirPresente() {
+  gravarLocal(chavePresente(), "1");
+  som("sorteio");
+  confete(90);
+  render(true);
+  const c = document.querySelector(".sorteio");
+  if (c) c.classList.add("abrindo");
 }
 
 // ----- Escolha do jogo (janela) -----
@@ -525,6 +860,7 @@ async function confirmarJogo() {
   botaoOk.textContent = "Confirmar jogo";
   validarEscolha();
   if (ok) {
+    som("confirmar");
     $("#janela-jogo").close();
     carregar();
   }
@@ -545,7 +881,8 @@ async function criarEdicao(form) {
 }
 
 async function removerParticipante(id) {
-  if (!confirm(`Remover ${perfil(id).nick} desta edição?`)) return;
+  if (!(await pergunta(`Remover ${perfil(id).nick}?`, "As sugestões feitas por essa pessoa e para ela também saem.", { ok: "Remover", perigo: true, icone: "🗑️" })))
+    return;
   if (
     await chamar(
       "ao_remover_participante",
@@ -557,14 +894,11 @@ async function removerParticipante(id) {
 }
 
 async function sortear() {
-  if (
-    !confirm(
-      `Fazer o sorteio com ${participantes.length} pessoas? As inscrições fecham.`,
-    )
-  )
+  if (!(await pergunta(`Sortear com ${participantes.length} pessoas?`, "As inscrições fecham e cada um passa a ver quem tirou.", { ok: "Sortear", icone: "🎲" })))
     return;
   const r = await chamar("ao_sortear", { p_ano: edicao.ano }, null);
   if (!r) return;
+  som("sorteio");
   toast(
     r.repetiu_par_do_ano_passado
       ? "Sorteado! (não deu para evitar todos os pares do ano passado)"
@@ -574,25 +908,24 @@ async function sortear() {
 }
 
 async function desfazerSorteio() {
-  if (!confirm("Desfazer o sorteio e reabrir as inscrições?")) return;
+  if (!(await pergunta("Desfazer o sorteio?", "As inscrições reabrem e o sorteio é apagado.", { ok: "Desfazer", perigo: true, icone: "↩️" })))
+    return;
   if (
-    await chamar(
-      "ao_desfazer_sorteio",
-      { p_ano: edicao.ano },
-      "Sorteio desfeito. Inscrições reabertas.",
-    )
+    await chamar("ao_desfazer_sorteio", { p_ano: edicao.ano }, "Sorteio desfeito. Inscrições reabertas.")
   )
     carregar();
 }
 
 async function encerrar() {
-  const faltam = contagem
-    ? contagem.participantes - contagem.escolheram
-    : 0;
-  const pergunta = faltam
-    ? `Ainda faltam ${faltam} pessoa(s) escolherem. Encerrar mesmo assim? Quem não escolheu fica sem jogo.`
-    : "Encerrar e revelar o resultado para todo mundo?";
-  if (!confirm(pergunta)) return;
+  const faltam = contagem ? contagem.participantes - contagem.escolheram : 0;
+  const ok = faltam
+    ? await pergunta(
+        `Ainda faltam ${faltam} pessoa(s)`,
+        "Encerrar mesmo assim? Quem não escolheu fica sem jogo.",
+        { ok: "Encerrar assim mesmo", perigo: true, icone: "⚠️" },
+      )
+    : await pergunta("Encerrar e revelar?", "O resultado aparece para todo mundo.", { ok: "Revelar", icone: "🎉" });
+  if (!ok) return;
   if (
     await chamar(
       "ao_encerrar",
@@ -606,11 +939,287 @@ async function encerrar() {
 }
 
 // ---------------------------------------------------------------------
+//  Relatório (imagem PNG no estilo das edições passadas)
+//  verde = zerou · amarelo = jogando · vermelho = não zerou ou desistiu
+// ---------------------------------------------------------------------
+const COR_STATUS = {
+  zerado: "#3ddc84",
+  jogando: "#ffd23f",
+  nao_comecou: "#ff5a5a",
+  desistiu: "#ff5a5a",
+};
+
+function carregarImagem(url) {
+  return new Promise((ok) => {
+    if (!url) return ok(null);
+    const i = new Image();
+    i.crossOrigin = "anonymous";
+    i.referrerPolicy = "no-referrer";
+    i.onload = () => ok(i);
+    i.onerror = () => ok(null);
+    i.src = url;
+  });
+}
+
+function retanguloArredondado(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function cortarTexto(ctx, texto, largura) {
+  if (ctx.measureText(texto).width <= largura) return texto;
+  let t = texto;
+  while (t.length > 1 && ctx.measureText(t + "…").width > largura) t = t.slice(0, -1);
+  return t + "…";
+}
+
+async function gerarRelatorio(comAvatares = true) {
+  await Promise.all([
+    document.fonts.load('800 48px "Bricolage Grotesque"'),
+    document.fonts.load('600 20px "Inter"'),
+    document.fonts.load('700 26px "Inter"'),
+  ]).catch(() => {});
+  await carregarCapas(pares.map((p) => p.capa));
+
+  const lista = [...pares].sort((a, b) => a.ordem - b.ordem);
+  const COLS = lista.length > 1 ? 2 : 1;
+  const CW = 330, // cartão da pessoa
+    VW = 165, // capa
+    CH = 220,
+    GAP = 22,
+    PAD = 36,
+    RODAPE = 170;
+  const linhas = Math.ceil(lista.length / COLS);
+  const W = PAD * 2 + COLS * (CW + VW) + (COLS - 1) * GAP;
+  const H = PAD + linhas * CH + (linhas - 1) * GAP + RODAPE;
+
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d");
+
+  // fundo: ameixa com listras de papel de presente + a embaixadora em marca-d'água
+  const g = ctx.createRadialGradient(W * 0.6, H * 0.35, 50, W * 0.5, H * 0.5, Math.max(W, H));
+  g.addColorStop(0, "#3a1636");
+  g.addColorStop(1, "#120a14");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.globalAlpha = 0.05;
+  ctx.fillStyle = "#ffffff";
+  for (let x = -H; x < W; x += 46) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 14, 0);
+    ctx.lineTo(x + 14 + H, H);
+    ctx.lineTo(x + H, H);
+    ctx.fill();
+  }
+  ctx.restore();
+  const marca = await carregarImagem("img/marca.png");
+  if (marca) {
+    const mh = H * 0.9,
+      mw = (marca.width * mh) / marca.height;
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(marca, (W - mw) / 2, H - mh - RODAPE * 0.3, mw, mh);
+    ctx.globalAlpha = 1;
+  }
+
+  const imagens = await Promise.all(
+    lista.map(async (p) => {
+      const av = perfil(p.tirou).avatar;
+      const capa = p.capa && capas.get(p.capa);
+      return {
+        av: comAvatares && av ? await carregarImagem(av + (av.includes("?") ? "&" : "?") + "size=128") : null,
+        capa: capa ? await carregarImagem(capa.url) : null,
+      };
+    }),
+  );
+
+  lista.forEach((p, i) => {
+    const col = i % COLS,
+      lin = Math.floor(i / COLS);
+    const x = PAD + col * (CW + VW + GAP);
+    const y = PAD + lin * (CH + GAP);
+    const cor = p.jogo ? COR_STATUS[p.status] : "#ff5a5a";
+    const escuro = "#1a0d12";
+
+    // sombra do bloco
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.45)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    retanguloArredondado(ctx, x, y, CW + VW, CH, 14);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+
+    // cartão da pessoa (fundo = status)
+    ctx.save();
+    retanguloArredondado(ctx, x, y, CW + VW, CH, 14);
+    ctx.clip();
+    ctx.fillStyle = cor;
+    ctx.fillRect(x, y, CW, CH);
+    // faixa escura no topo do cartão, como um banner de perfil
+    ctx.fillStyle = "rgba(0,0,0,.14)";
+    ctx.fillRect(x, y, CW, 64);
+
+    // avatar
+    const ax = x + 26,
+      ay = y + 30,
+      ar = 46;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ax + ar, ay + ar, ar + 5, 0, Math.PI * 2);
+    ctx.fillStyle = cor;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ax + ar, ay + ar, ar, 0, Math.PI * 2);
+    ctx.clip();
+    if (imagens[i].av) ctx.drawImage(imagens[i].av, ax, ay, ar * 2, ar * 2);
+    else {
+      ctx.fillStyle = "#2a1a2e";
+      ctx.fillRect(ax, ay, ar * 2, ar * 2);
+      ctx.fillStyle = "#fbf1f4";
+      ctx.font = '800 42px "Bricolage Grotesque", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText((perfil(p.tirou).nick || "?")[0].toUpperCase(), ax + ar, ay + ar + 2);
+    }
+    ctx.restore();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = escuro;
+    ctx.font = '800 30px "Bricolage Grotesque", sans-serif';
+    ctx.fillText(cortarTexto(ctx, perfil(p.tirou).nick, CW - 44), x + 24, y + 160);
+
+    // etiqueta de status
+    const rot = p.jogo ? rotuloStatus(p.status) : "Sem jogo";
+    ctx.font = '700 17px "Inter", sans-serif';
+    const tw = ctx.measureText(rot).width;
+    retanguloArredondado(ctx, x + 24, y + 176, tw + 24, 28, 14);
+    ctx.fillStyle = escuro;
+    ctx.fill();
+    ctx.fillStyle = cor;
+    ctx.fillText(rot, x + 36, y + 196);
+
+    // capa do jogo
+    const cx = x + CW;
+    if (imagens[i].capa) desenharCobrindo(ctx, imagens[i].capa, cx, y, VW, CH);
+    else {
+      ctx.fillStyle = "#2a1a2e";
+      ctx.fillRect(cx, y, VW, CH);
+      ctx.fillStyle = "#fbf1f4";
+      ctx.font = '700 16px "Inter", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(cortarTexto(ctx, p.jogo || "Sem jogo", VW - 16), cx + VW / 2, y + CH / 2);
+      ctx.textAlign = "left";
+    }
+    // quem escolheu, embaixo da capa
+    ctx.font = '700 14px "Inter", sans-serif';
+    const por = cortarTexto(ctx, perfil(p.quem).nick, VW - 30);
+    const pw = ctx.measureText(por).width + 18;
+    retanguloArredondado(ctx, cx + (VW - pw) / 2, y + CH - 34, pw, 24, 6);
+    ctx.fillStyle = "rgba(20,11,22,.85)";
+    ctx.fill();
+    ctx.fillStyle = "#ffc94d";
+    ctx.textAlign = "center";
+    ctx.fillText(por, cx + VW / 2, y + CH - 17);
+    ctx.textAlign = "left";
+    ctx.restore();
+  });
+
+  // legenda
+  const legY = H - RODAPE + 40;
+  const legenda = [
+    ["#3ddc84", "Zerou"],
+    ["#ffd23f", "Jogando"],
+    ["#ff5a5a", "Não zerou / desistiu"],
+  ];
+  ctx.font = '600 18px "Inter", sans-serif';
+  const larguras = legenda.map(([, t]) => ctx.measureText(t).width + 44);
+  let lx = (W - larguras.reduce((a, b) => a + b, 0)) / 2;
+  legenda.forEach(([cor, t], k) => {
+    ctx.beginPath();
+    ctx.arc(lx + 9, legY - 6, 9, 0, Math.PI * 2);
+    ctx.fillStyle = cor;
+    ctx.fill();
+    ctx.fillStyle = "#fbf1f4";
+    ctx.fillText(t, lx + 24, legY);
+    lx += larguras[k];
+  });
+
+  // título
+  const titulo = `Resultados Amigo Oculto DiEx ${edicao.ano}`;
+  let tam = 56;
+  ctx.font = `800 ${tam}px "Bricolage Grotesque", sans-serif`;
+  while (ctx.measureText(titulo).width > W - PAD * 2 && tam > 28) {
+    tam -= 2;
+    ctx.font = `800 ${tam}px "Bricolage Grotesque", sans-serif`;
+  }
+  ctx.textAlign = "center";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = "#120a14";
+  ctx.strokeText(titulo, W / 2, H - 46);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(titulo, W / 2, H - 46);
+  ctx.font = '600 15px "Inter", sans-serif';
+  ctx.fillStyle = "#b8a3bc";
+  const hoje = new Date().toLocaleDateString("pt-BR");
+  ctx.fillText(`Prazo: ${dataBR(edicao.prazo)} · gerado em ${hoje}`, W / 2, H - 16);
+
+  return new Promise((ok, erro) => {
+    try {
+      c.toBlob((b) => (b ? ok(b) : erro(new Error("vazio"))), "image/png");
+    } catch (e) {
+      erro(e);
+    }
+  });
+}
+
+async function baixarRelatorio(b) {
+  b.disabled = true;
+  b.textContent = "Gerando…";
+  let blob;
+  try {
+    blob = await gerarRelatorio(true);
+  } catch {
+    // se alguma foto do Discord bloquear o desenho, gera sem as fotos
+    try {
+      blob = await gerarRelatorio(false);
+      toast("Gerei sem as fotos do Discord (o Discord bloqueou o acesso).", true);
+    } catch (e) {
+      console.error(e);
+      toast("Não deu para gerar o relatório.", true);
+    }
+  }
+  b.disabled = false;
+  b.textContent = "Baixar relatório (imagem)";
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const a = el("a");
+  a.href = url;
+  a.download = `amigo-oculto-diex-${edicao.ano}.png`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  som("clique");
+}
+
+// ---------------------------------------------------------------------
 //  Topo e abas
 // ---------------------------------------------------------------------
 function renderConta() {
   const box = $("#conta");
   box.replaceChildren();
+  const bSom = botao(mudo ? "🔇" : "🔊", "ghost icone-som", alternarSom);
+  bSom.setAttribute("aria-label", mudo ? "Ligar os sons" : "Desligar os sons");
+  bSom.setAttribute("aria-pressed", String(!mudo));
+  bSom.title = mudo ? "Sons desligados" : "Sons ligados";
+  box.append(bSom);
   if (!sb) return;
   if (session) {
     box.append(
@@ -624,19 +1233,20 @@ function renderConta() {
 }
 
 function rotaAtual() {
-  return (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
+  const r = (location.hash.replace(/^#\/?/, "") || "").split("?")[0];
+  return r === "quadro" ? "progresso" : r; // link antigo continua funcionando
 }
 
 function renderAbas(rota) {
   const nav = $("#abas");
   nav.replaceChildren();
   const abas = [["", "Início"]];
+  if (souAdmin) abas.push(["admin", "Admin"]);
   if (edicao && session && participo()) abas.push(["sugestoes", "Sugestões"]);
   if (edicao && edicao.fase === "encerrado") {
-    abas.push(["revelacao", "Revelação"], ["quadro", "Quadro"]);
+    abas.push(["revelacao", "Revelação"], ["progresso", "Progresso"]);
     if (session && !participo()) abas.push(["sugestoes", "Sugestões"]);
   }
-  if (souAdmin) abas.push(["admin", "Admin"]);
   if (abas.length < 2) return (nav.hidden = true);
   nav.hidden = false;
   abas.forEach(([r, t]) => {
@@ -668,24 +1278,22 @@ function linhaFases() {
   return ol;
 }
 
-function cartaoPerfil(p, extra) {
-  const c = el("article", "cartao participante");
-  const topo = el("div", "participante-topo");
-  topo.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
-  if (p.user_id === meuId()) topo.append(el("span", "pill", "você"));
-  c.append(topo);
+function listaGostos(p) {
   const dl = el("dl", "gostos");
   [
     ["Joga em", p.plataformas],
     ["Curte", p.gosta],
     ["Evita", p.evita],
-  ].forEach(([k, v]) => {
-    if (!v) return;
-    dl.append(el("dt", null, k), el("dd", null, v));
-  });
-  if (dl.childElementCount) c.append(dl);
-  else c.append(el("p", "hint", "Ainda não preencheu o perfil."));
-  if (extra) c.append(extra);
+  ].forEach(([k, v]) => v && dl.append(el("dt", null, k), el("dd", null, v)));
+  return dl.childElementCount ? dl : el("p", "hint", "Ainda não preencheu o perfil.");
+}
+
+function cartaoPerfil(p) {
+  const c = el("article", "cartao participante");
+  const topo = el("div", "participante-topo");
+  topo.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
+  if (p.user_id === meuId()) topo.append(el("span", "pill", "você"));
+  c.append(topo, listaGostos(p));
   return c;
 }
 
@@ -709,7 +1317,7 @@ function viewInicio() {
     sorteado: `O sorteio já saiu. Escolha o jogo de quem você tirou: tudo fica em segredo até a revelação. Prazo para zerar: ${prazo}.`,
     encerrado: `O resultado saiu! Agora é zerar o seu jogo até ${prazo}.`,
   };
-  app.append(cabecalho("Amigo Oculto de Jogos", subs[edicao.fase]), linhaFases());
+  app.append(cabecalho("Amigo Oculto de Jogos", subs[edicao.fase]), linhaFases(), cronograma());
 
   if (!session) {
     const c = el("section", "cartao centro");
@@ -721,7 +1329,9 @@ function viewInicio() {
   }
 
   if (edicao.fase === "inscricao") {
-    if (session) app.append(formInscricao());
+    if (session && (participo() || inscricaoAberta())) app.append(formInscricao());
+    else if (session)
+      app.append(el("p", "cartao hint centro", "As inscrições encerraram. O sorteio sai em breve!"));
   } else if (edicao.fase === "sorteado") {
     if (session && participo()) app.append(cartaoSorteio());
     else if (session)
@@ -731,11 +1341,8 @@ function viewInicio() {
     app.append(cartaoResultado());
   }
 
-  // Quem está participando
   const sec = el("section", "secao");
-  sec.append(
-    el("h2", null, `Participantes (${participantes.length})`),
-  );
+  sec.append(el("h2", null, `Participantes (${participantes.length})`));
   if (!participantes.length) {
     sec.append(el("p", "hint", "Ninguém entrou ainda. Seja o primeiro!"));
   } else {
@@ -748,14 +1355,10 @@ function viewInicio() {
 
 function formInscricao() {
   const meu = participantes.find((p) => p.user_id === meuId());
-  const c = el("section", "cartao destaque");
+  const c = el("section", "cartao destaque presente");
   c.append(
     el("h2", null, meu ? "Seu perfil" : "Quero participar"),
-    el(
-      "p",
-      "hint",
-      "Tudo opcional e livre. Ajuda quem te tirar a acertar no jogo.",
-    ),
+    el("p", "hint", "Tudo opcional e livre. Ajuda quem te tirar a acertar no jogo."),
   );
   const f = el("form", "form-perfil");
   f.noValidate = true;
@@ -790,15 +1393,25 @@ function formInscricao() {
 
 function cartaoSorteio() {
   const meu = pares.find((p) => p.quem === meuId());
-  const c = el("section", "cartao destaque sorteio");
+  const c = el("section", "cartao destaque presente sorteio");
   if (!meu) {
     c.append(el("p", "hint", "Carregando o seu sorteio…"));
     return c;
   }
-  const alvo = participantes.find((p) => p.user_id === meu.tirou) || {
-    user_id: meu.tirou,
-  };
 
+  // Primeira vez: um presente fechado para abrir (com som e confete)
+  if (!meu.jogo && lerLocal(chavePresente()) !== "1") {
+    c.classList.add("fechado");
+    c.append(
+      el("div", "caixa-presente", "🎁"),
+      el("h2", null, "Seu amigo oculto chegou"),
+      el("p", "hint", "Abra quando ninguém estiver olhando a sua tela 👀"),
+      botao("Abrir o presente", "primario grande", abrirPresente),
+    );
+    return c;
+  }
+
+  const alvo = participantes.find((p) => p.user_id === meu.tirou) || { user_id: meu.tirou };
   const topo = el("div", "tirou");
   topo.append(avatar(meu.tirou, "enorme"));
   const txt = el("div");
@@ -808,15 +1421,7 @@ function cartaoSorteio() {
 
   const corpo = el("div", "sorteio-corpo");
   const esq = el("div");
-  esq.append(el("h3", "mini", "O que essa pessoa disse"));
-  const dl = el("dl", "gostos");
-  [
-    ["Joga em", alvo.plataformas],
-    ["Curte", alvo.gosta],
-    ["Evita", alvo.evita],
-  ].forEach(([k, v]) => v && dl.append(el("dt", null, k), el("dd", null, v)));
-  esq.append(dl.childElementCount ? dl : el("p", "hint", "Não preencheu o perfil."));
-
+  esq.append(el("h3", "mini", "O que essa pessoa disse"), listaGostos(alvo));
   const minhas = sugestoes.filter((s) => s.autor === meuId() && s.para === meu.tirou);
   esq.append(el("h3", "mini", "Suas sugestões para essa pessoa"));
   if (minhas.length) {
@@ -837,12 +1442,18 @@ function cartaoSorteio() {
       el("h3", "jogo-nome", meu.jogo),
       el("p", "hint", "Confirmado e travado. Ninguém vê até a revelação."),
     );
+  } else if (!escolhaAberta()) {
+    dir.append(
+      el("div", "capa media vazia-escolha", "!"),
+      el("p", null, "O prazo para escolher o jogo acabou. Fale com o admin."),
+    );
   } else {
     dir.append(
       el("div", "capa media vazia-escolha", "?"),
       el("p", null, "Quando decidir, escolha o jogo e suba a capa."),
       botao("Escolher o jogo", "primario", () => abrirEscolha(meu.tirou)),
     );
+    if (edicao.escolha_ate) dir.append(el("p", "hint", "Até " + textoData(edicao.escolha_ate)));
   }
   corpo.append(dir);
   c.append(corpo);
@@ -867,7 +1478,7 @@ function barraContagem() {
 }
 
 function cartaoResultado() {
-  const c = el("section", "cartao destaque centro");
+  const c = el("section", "cartao destaque presente centro");
   const recebido = session && pares.find((p) => p.tirou === meuId());
   c.append(el("h2", null, "O resultado saiu! 🎉"));
   if (recebido && recebido.jogo) {
@@ -888,7 +1499,7 @@ function cartaoResultado() {
   const acoes = el("div", "acoes centro");
   acoes.append(
     linkAba("revelacao", "Ver a revelação", "botao-link primario"),
-    linkAba("quadro", "Ver o quadro", "botao-link"),
+    linkAba("progresso", "Ver o progresso", "botao-link"),
   );
   c.append(acoes);
   return c;
@@ -899,7 +1510,7 @@ function seletorStatus(atual) {
   g.setAttribute("role", "group");
   g.setAttribute("aria-label", "Seu progresso");
   Object.entries(STATUS).forEach(([k, t]) => {
-    const b = botao(t, k === atual ? "on " + k : k, () => k !== atual && mudarStatus(k));
+    const b = botao(t, k === atual ? "on " + k : k, () => mudarStatus(k));
     b.setAttribute("aria-pressed", String(k === atual));
     g.append(b);
   });
@@ -915,12 +1526,11 @@ function viewSugestoes() {
   }
 
   if (edicao.fase === "encerrado") {
-    app.append(
-      cabecalho("Sugestões", "As listas que cada um montou, agora liberadas para todo mundo."),
-    );
+    app.append(cabecalho("Sugestões", "As listas que cada um montou, agora liberadas para todo mundo."));
+    const grade = el("div", "grade-listas");
     participantes.forEach((p) => {
       const para = sugestoes.filter((s) => s.para === p.user_id);
-      const sec = el("section", "cartao");
+      const sec = el("section", "cartao lista");
       const h = el("div", "participante-topo");
       h.append(avatar(p.user_id, "grande"), el("h3", null, "Para " + perfil(p.user_id).nick));
       sec.append(h);
@@ -931,13 +1541,13 @@ function viewSugestoes() {
         para.forEach((s) => (porAutor[s.autor] ||= []).push(s));
         Object.entries(porAutor).forEach(([autor, lista]) => {
           const bloco = el("div", "bloco-autor");
-          bloco.append(pessoa(autor, "pequena"));
-          bloco.append(listaSugestoes(lista, false));
+          bloco.append(pessoa(autor, "pequena"), listaSugestoes(lista, false));
           sec.append(bloco);
         });
       }
-      app.append(sec);
+      grade.append(sec);
     });
+    app.append(grade);
     return;
   }
 
@@ -958,8 +1568,9 @@ function viewSugestoes() {
     return;
   }
   const meu = pares.find((p) => p.quem === meuId());
+  const abriu = meu && lerLocal(chavePresente()) === "1";
   // quem você tirou aparece primeiro (só você vê esta página)
-  if (meu) outros.sort((a, b) => (b.user_id === meu.tirou) - (a.user_id === meu.tirou));
+  if (abriu) outros.sort((a, b) => (b.user_id === meu.tirou) - (a.user_id === meu.tirou));
 
   const grade = el("div", "grade-listas");
   outros.forEach((p) => {
@@ -967,7 +1578,7 @@ function viewSugestoes() {
     sec.dataset.para = p.user_id;
     const h = el("div", "participante-topo");
     h.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
-    if (meu && meu.tirou === p.user_id) h.append(el("span", "pill ok", "quem você tirou"));
+    if (abriu && meu.tirou === p.user_id) h.append(el("span", "pill ok", "quem você tirou"));
     sec.append(h);
     const dica = [p.plataformas, p.gosta].filter(Boolean).join(" · ");
     if (dica) sec.append(el("p", "hint", dica));
@@ -978,19 +1589,52 @@ function viewSugestoes() {
 
     const f = el("form", "form-sugestao");
     f.noValidate = true;
+    const rasc = rascunhos.get(p.user_id) || {};
     const t = el("input");
     t.name = "titulo";
+    t.value = rasc.titulo || "";
     t.maxLength = 120;
     t.placeholder = "Nome do jogo";
     t.setAttribute("aria-label", "Nome do jogo para " + perfil(p.user_id).nick);
     const n = el("input");
     n.name = "nota";
+    n.value = rasc.nota || "";
     n.maxLength = 300;
+    f.oninput = () => rascunhos.set(p.user_id, { titulo: t.value, nota: n.value });
     n.placeholder = "Comentário (opcional)";
     n.setAttribute("aria-label", "Comentário");
     const b = botao("Adicionar", "primario");
     b.type = "submit";
-    f.append(t, n, b);
+    f.append(t, n);
+    if (colunasNovas) {
+      const pend = printsPendentes.get(p.user_id) || [];
+      const linha = el("div", "prints-linha");
+      if (pend.length < MAX_PRINTS) {
+        const lbl = el("label", "botao-print");
+        const arq = el("input");
+        arq.type = "file";
+        arq.accept = "image/png,image/jpeg,image/webp";
+        arq.multiple = true;
+        arq.onchange = () => adicionarPrints(p.user_id, [...arq.files]);
+        lbl.append(el("span", null, pend.length ? "+ Prints" : "📷 Prints (opcional)"), arq);
+        linha.append(lbl);
+      }
+      pend.forEach((blob, k) => {
+        const pr = el("span", "print pendente");
+        const i = el("img");
+        i.src = URL.createObjectURL(blob);
+        i.alt = "";
+        const x = botao("×", "tirar-print", () => {
+          pend.splice(k, 1);
+          render(true);
+        });
+        x.setAttribute("aria-label", "Tirar este print");
+        pr.append(i, x);
+        linha.append(pr);
+      });
+      f.append(linha);
+    }
+    f.append(b);
     f.onsubmit = (e) => {
       e.preventDefault();
       sugerir(p.user_id, f);
@@ -1001,6 +1645,25 @@ function viewSugestoes() {
   app.append(grade);
 }
 
+function miniaturas(caminhos) {
+  const box = el("div", "prints");
+  caminhos.forEach((c, k) => {
+    const x = capas.get(c);
+    if (!x) return;
+    const b = el("button", "print");
+    b.type = "button";
+    b.setAttribute("aria-label", `Ver print ${k + 1}`);
+    const i = el("img");
+    i.src = x.url;
+    i.alt = "";
+    i.loading = "lazy";
+    b.append(i);
+    b.onclick = () => verFoto(x.url);
+    box.append(b);
+  });
+  return box;
+}
+
 function listaSugestoes(lista, editavel) {
   if (!lista.length) return el("p", "hint", "Lista vazia.");
   const ul = el("ul", "sugestoes");
@@ -1009,6 +1672,7 @@ function listaSugestoes(lista, editavel) {
     const t = el("div");
     t.append(el("b", null, s.titulo));
     if (s.nota) t.append(el("span", "hint", s.nota));
+    if (s.prints && s.prints.length) t.append(miniaturas(s.prints));
     li.append(t);
     if (editavel) {
       const x = botao("×", "icone-x", () => apagarSugestao(s.id));
@@ -1036,6 +1700,22 @@ function cartaoPar(p, grande) {
   return c;
 }
 
+let rufando = false;
+function revelarProximo() {
+  if (rufando) return;
+  rufando = true;
+  som("tambor");
+  const palco = document.querySelector(".palco");
+  if (palco) palco.classList.add("rufando");
+  setTimeout(() => {
+    rufando = false;
+    revelados++;
+    som("revelar");
+    confete(60);
+    render(true);
+  }, 1500);
+}
+
 function viewRevelacao() {
   const app = $("#app");
   if (!edicao || edicao.fase !== "encerrado") {
@@ -1058,7 +1738,8 @@ function viewRevelacao() {
   const palco = el("section", "palco");
   if (revelados === 0) {
     palco.append(
-      el("p", "palco-vazio", `${total} pares esperando para serem revelados.`),
+      el("div", "caixa-presente", "🎁"),
+      el("p", "palco-vazio", `${total} presentes esperando para serem abertos.`),
     );
   } else {
     const atual = cartaoPar(pares[revelados - 1], true);
@@ -1068,22 +1749,19 @@ function viewRevelacao() {
   const acoes = el("div", "acoes centro");
   if (revelados < total) {
     acoes.append(
-      botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", () => {
-        revelados++;
-        render();
-      }),
+      botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo),
       botao("Mostrar tudo", "ghost", () => {
         revelados = total;
-        render();
+        render(true);
       }),
     );
   } else {
     acoes.append(
       botao("Recomeçar", "ghost", () => {
         revelados = 0;
-        render();
+        render(true);
       }),
-      linkAba("quadro", "Ver o quadro de progresso →", "botao-link"),
+      linkAba("progresso", "Ver o progresso de todo mundo →", "botao-link"),
     );
   }
   palco.append(el("p", "hint", `${revelados} de ${total}`), acoes);
@@ -1099,18 +1777,30 @@ function viewRevelacao() {
   }
 }
 
-// ----- Quadro de progresso -----
-function viewQuadro() {
+// ----- Progresso -----
+function cartaoProgresso(p, meu) {
+  const c = el("article", "cartao quadro-item " + p.status + (meu ? " meu" : ""));
+  c.append(imgCapa(p.capa, p.jogo, meu ? "media" : "pequena"));
+  const t = el("div", "quadro-txt");
+  if (meu) t.append(el("p", "eyebrow", "Seu desafio"));
+  else t.append(pessoa(p.tirou));
+  t.append(el("h3", "jogo-nome", p.jogo), el("p", "hint", "escolhido por " + perfil(p.quem).nick));
+  if (meu) t.append(seletorStatus(p.status));
+  else t.append(el("span", "pill " + p.status, rotuloStatus(p.status)));
+  c.append(t);
+  return c;
+}
+
+function viewProgresso() {
   const app = $("#app");
   if (!edicao || edicao.fase !== "encerrado" || !session) {
-    app.append(cabecalho("Quadro", "O quadro aparece depois da revelação."));
+    app.append(cabecalho("Progresso", "O progresso aparece depois da revelação."));
     return;
   }
-  const fim = fimDoPrazo();
-  const dias = Math.ceil((fim - Date.now()) / 86_400_000);
+  const dias = Math.ceil((fimDoPrazo() - Date.now()) / 86_400_000);
   app.append(
     cabecalho(
-      "Quadro de progresso",
+      "Progresso",
       dias > 0
         ? `Faltam ${dias} dia${dias === 1 ? "" : "s"} para ${dataBR(edicao.prazo)}.`
         : `O prazo acabou em ${dataBR(edicao.prazo)}.`,
@@ -1118,74 +1808,173 @@ function viewQuadro() {
   );
 
   const com = pares.filter((p) => p.jogo);
-  const n = (s) => com.filter((p) => p.status === s).length;
+  const meu = com.find((p) => p.tirou === meuId());
+  if (meu) {
+    const sec = el("section", "secao seu-jogo");
+    sec.append(cartaoProgresso(meu, true));
+    app.append(sec);
+  }
+
+  const n = (...ss) => com.filter((p) => ss.includes(p.status)).length;
   const resumo = el("div", "resumo");
   [
-    ["zerado", "zeraram"],
-    ["jogando", "jogando"],
-    ["nao_comecou", "não começaram"],
-  ].forEach(([k, t]) => {
+    ["zerado", n("zerado"), "zeraram"],
+    ["jogando", n("jogando"), "jogando"],
+    ["nao_comecou", n("nao_comecou", "desistiu"), prazoPassou() ? "não zeraram" : "não começaram / desistiram"],
+  ].forEach(([k, v, t]) => {
     const b = el("div", "resumo-item " + k);
-    b.append(el("b", null, String(n(k))), el("span", null, t));
+    b.append(el("b", null, String(v)), el("span", null, t));
     resumo.append(b);
   });
   app.append(resumo);
 
-  const ordem = { zerado: 0, jogando: 1, nao_comecou: 2 };
-  const g = el("div", "grade-quadro");
-  [...com]
-    .sort((a, b) => ordem[a.status] - ordem[b.status])
-    .forEach((p) => {
-      const c = el("article", "cartao quadro-item " + p.status);
-      c.append(imgCapa(p.capa, p.jogo, "pequena"));
-      const t = el("div", "quadro-txt");
-      t.append(
-        pessoa(p.tirou),
-        el("h3", "jogo-nome", p.jogo),
-        el("p", "hint", "escolhido por " + perfil(p.quem).nick),
-      );
-      if (p.tirou === meuId()) t.append(seletorStatus(p.status));
-      else t.append(el("span", "pill " + p.status, STATUS[p.status]));
-      c.append(t);
-      g.append(c);
-    });
-  app.append(g);
+  const acoes = el("div", "acoes centro");
+  const bRel = botao("Baixar relatório (imagem)", "primario", () => baixarRelatorio(bRel));
+  acoes.append(bRel);
+  app.append(acoes);
+
+  const ordem = { zerado: 0, jogando: 1, nao_comecou: 2, desistiu: 3 };
+  const outros = com.filter((p) => p !== meu).sort((a, b) => ordem[a.status] - ordem[b.status]);
+  if (outros.length) {
+    const sec = el("section", "secao");
+    sec.append(el("h2", null, meu ? "Os outros participantes" : "Participantes"));
+    const g = el("div", "grade-quadro");
+    outros.forEach((p) => g.append(cartaoProgresso(p, false)));
+    sec.append(g);
+    app.append(sec);
+  }
 }
 
 // ----- Admin -----
+async function salvarDatas(f) {
+  const r = await chamar(
+    "ao_definir_datas",
+    {
+      p_ano: edicao.ano,
+      p_inscricao_ate: doCampoData(f.inscricao_ate.value),
+      p_sorteio_em: doCampoData(f.sorteio_em.value),
+      p_escolha_ate: doCampoData(f.escolha_ate.value),
+      p_prazo: f.prazo.value || null,
+    },
+    "Datas salvas.",
+  );
+  if (r) carregar();
+}
+
+function campo(rotulo, nome, tipo, valor, dica) {
+  const l = el("label", "campo");
+  const i = el("input");
+  i.name = nome;
+  i.type = tipo;
+  i.value = valor || "";
+  l.append(el("span", null, rotulo), i);
+  if (dica) l.append(el("small", "hint", dica));
+  return l;
+}
+
+function cartaoDatas() {
+  const c = el("section", "cartao");
+  c.append(
+    el("h2", null, "Datas"),
+    el("p", "hint", "Horário de Brasília. Campo vazio = sem prazo, e a data não aparece para a galera. Inscrição e escolha fecham sozinhas no horário."),
+  );
+  const f = el("form", "grade-datas");
+  f.noValidate = true;
+  f.append(
+    campo("Inscrições até", "inscricao_ate", "datetime-local", paraCampoData(edicao.inscricao_ate),
+      edicao.inscricao_ate ? (passou(edicao.inscricao_ate) ? "Encerradas" : "Abertas até " + textoData(edicao.inscricao_ate)) : "Sem prazo"),
+    campo("Sorteio", "sorteio_em", "datetime-local", paraCampoData(edicao.sorteio_em),
+      edicao.sorteio_em ? "Só aviso: quem sorteia é você" : "Sem data"),
+    campo("Escolha do jogo até", "escolha_ate", "datetime-local", paraCampoData(edicao.escolha_ate),
+      edicao.escolha_ate ? (passou(edicao.escolha_ate) ? "Encerrada" : "Aberta até " + textoData(edicao.escolha_ate)) : "Sem prazo"),
+    campo("Zerar até", "prazo", "date", edicao.prazo, "Obrigatório"),
+  );
+  const acoes = el("div", "acoes");
+  const ok = botao("Salvar datas", "primario");
+  ok.type = "submit";
+  acoes.append(ok);
+  f.append(acoes);
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    salvarDatas(f);
+  };
+  c.append(f);
+  return c;
+}
+
 function viewAdmin() {
   const app = $("#app");
   if (!souAdmin) {
     app.append(cabecalho("Admin", "Só o admin vê esta página."));
     return;
   }
-  app.append(
-    cabecalho(
-      "Painel do admin",
-      "Você abre, sorteia e encerra. Mesmo aqui, o banco não mostra quem tirou quem nem os jogos.",
-    ),
-  );
+  // cabeçalho curto: as ações ficam logo no topo
+  const h = el("div", "admin-topo");
+  h.append(el("h1", null, "Painel do admin"), el("p", "hint", "Mesmo aqui, o banco não mostra quem tirou quem nem os jogos."));
+  app.append(h);
+
+  if (!colunasNovas)
+    app.append(
+      el("p", "notice err", "Rode o setup.sql de novo no Supabase para liberar as novidades (datas, prints, atualização ao vivo)."),
+    );
+
+  if (edicao) {
+    const c = el("section", "cartao destaque presente");
+    const topo = el("div", "admin-edicao");
+    const t = el("div");
+    t.append(el("p", "eyebrow", `Edição ${edicao.ano}`), el("h2", null, FASES.find(([f]) => f === edicao.fase)[1]));
+    topo.append(t);
+    c.append(topo);
+
+    if (edicao.fase === "inscricao") {
+      const acoes = el("div", "acoes");
+      const b = botao("Fazer o sorteio", "primario", sortear);
+      b.disabled = participantes.length < 3;
+      acoes.append(b);
+      c.append(acoes);
+      if (participantes.length < 3) c.append(el("p", "hint", "Precisa de pelo menos 3 pessoas."));
+      const ul = el("ul", "lista-admin");
+      participantes.forEach((p) => {
+        const li = el("li");
+        li.append(pessoa(p.user_id));
+        if (p.user_id !== meuId())
+          li.append(botao("Remover", "ghost perigo", () => removerParticipante(p.user_id)));
+        ul.append(li);
+      });
+      c.append(el("h3", "mini", `Inscritos (${participantes.length})`), ul);
+      c.append(
+        el("p", "hint", "Regras: ninguém tira a si mesmo, sem par fechado (A tira B e B tira A) e o sorteio evita repetir os pares do ano anterior."),
+      );
+    }
+
+    if (edicao.fase === "sorteado") {
+      const acoes = el("div", "acoes");
+      acoes.append(botao("Encerrar e revelar", "primario", encerrar));
+      if (contagem && contagem.escolheram === 0)
+        acoes.append(botao("Desfazer sorteio", "ghost perigo", desfazerSorteio));
+      c.append(acoes, barraContagem());
+    }
+
+    if (edicao.fase === "encerrado") {
+      const acoes = el("div", "acoes");
+      const bRel = botao("Baixar relatório (imagem)", "primario", () => baixarRelatorio(bRel));
+      acoes.append(bRel);
+      c.append(acoes, el("p", "hint", "Edição encerrada. Para começar outra, use \"Abrir nova edição\" abaixo."));
+    }
+    app.append(c);
+    if (edicao.fase !== "encerrado" || colunasNovas) app.append(cartaoDatas());
+  }
 
   if (!edicao || edicao.fase === "encerrado") {
     const c = el("section", "cartao");
     c.append(el("h2", null, "Abrir nova edição"));
     const f = el("form", "form-linha");
     const ano = new Date().getFullYear();
-    const lAno = el("label", "campo");
-    const iAno = el("input");
-    iAno.name = "ano";
-    iAno.type = "number";
-    iAno.min = "2020";
-    iAno.max = "2100";
-    iAno.value = edicao ? Math.max(ano, edicao.ano + 1) : ano;
-    lAno.append(el("span", null, "Ano"), iAno);
-    const lPrazo = el("label", "campo");
-    const iPrazo = el("input");
-    iPrazo.name = "prazo";
-    iPrazo.type = "date";
-    iPrazo.value = `${Number(iAno.value) + 1}-12-31`;
-    iAno.oninput = () => (iPrazo.value = `${Number(iAno.value) + 1}-12-31`);
-    lPrazo.append(el("span", null, "Prazo para zerar"), iPrazo);
+    const iAno = edicao ? Math.max(ano, edicao.ano + 1) : ano;
+    const lAno = campo("Ano", "ano", "number", String(iAno));
+    const lPrazo = campo("Zerar até", "prazo", "date", `${iAno + 1}-12-31`);
+    lAno.querySelector("input").oninput = (e) =>
+      (lPrazo.querySelector("input").value = `${Number(e.target.value) + 1}-12-31`);
     const b = botao("Abrir inscrições", "primario");
     b.type = "submit";
     f.append(lAno, lPrazo, b);
@@ -1193,55 +1982,9 @@ function viewAdmin() {
       e.preventDefault();
       criarEdicao(f);
     };
-    c.append(f);
+    c.append(f, el("p", "hint", "As outras datas você define depois, no cartão Datas."));
     app.append(c);
-    if (!edicao) return;
   }
-
-  const c = el("section", "cartao");
-  c.append(
-    el("h2", null, `Edição ${edicao.ano}`),
-    el("p", null, "Fase: " + FASES.find(([f]) => f === edicao.fase)[1]),
-    el("p", "hint", "Prazo para zerar: " + dataBR(edicao.prazo)),
-  );
-
-  if (edicao.fase === "inscricao") {
-    const ul = el("ul", "lista-admin");
-    participantes.forEach((p) => {
-      const li = el("li");
-      li.append(pessoa(p.user_id));
-      if (p.user_id !== meuId())
-        li.append(botao("Remover", "ghost perigo", () => removerParticipante(p.user_id)));
-      ul.append(li);
-    });
-    c.append(el("h3", "mini", `Inscritos (${participantes.length})`), ul);
-    const b = botao("Fazer o sorteio", "primario", sortear);
-    b.disabled = participantes.length < 3;
-    c.append(b);
-    if (participantes.length < 3)
-      c.append(el("p", "hint", "Precisa de pelo menos 3 pessoas."));
-    c.append(
-      el(
-        "p",
-        "hint",
-        "Regras: ninguém tira a si mesmo, sem par fechado (A tira B e B tira A) e o sorteio evita repetir os pares do ano anterior.",
-      ),
-    );
-  }
-
-  if (edicao.fase === "sorteado") {
-    c.append(barraContagem());
-    const acoes = el("div", "acoes");
-    acoes.append(botao("Encerrar e revelar", "primario", encerrar));
-    if (contagem && contagem.escolheram === 0)
-      acoes.append(botao("Desfazer sorteio", "ghost perigo", desfazerSorteio));
-    c.append(acoes);
-  }
-
-  if (edicao.fase === "encerrado") {
-    c.append(el("p", "hint", "Edição encerrada. Para começar outra, use o formulário acima."));
-  }
-  app.append(c);
 }
 
 // ---------------------------------------------------------------------
@@ -1251,17 +1994,28 @@ const VIEWS = {
   "": viewInicio,
   sugestoes: viewSugestoes,
   revelacao: viewRevelacao,
-  quadro: viewQuadro,
+  progresso: viewProgresso,
   admin: viewAdmin,
 };
 
-function render() {
+// Se a pessoa está digitando, a atualização ao vivo espera ela sair do campo
+let renderPendente = false;
+function digitando() {
+  const a = document.activeElement;
+  return a && $("#app").contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value !== "";
+}
+
+function render(forcar = false) {
   renderConta();
+  if (!forcar && carregou && digitando()) {
+    renderPendente = true;
+    return;
+  }
+  renderPendente = false;
   const rota = VIEWS[rotaAtual()] ? rotaAtual() : "";
   renderAbas(rota);
   const app = $("#app");
-  // mantém a posição da página ao redesenhar
-  const y = window.scrollY;
+  const y = window.scrollY; // mantém a posição ao redesenhar
   app.replaceChildren();
   if (!carregou) {
     app.append(el("p", "hint carregando", "Carregando…"));
@@ -1271,8 +2025,12 @@ function render() {
   window.scrollTo(0, y);
 }
 
+document.addEventListener("focusout", () =>
+  setTimeout(() => renderPendente && !digitando() && render(), 50),
+);
+
 window.addEventListener("hashchange", () => {
-  render();
+  render(true);
   window.scrollTo(0, 0);
 });
 
@@ -1280,13 +2038,14 @@ window.addEventListener("hashchange", () => {
 //  Início
 // ---------------------------------------------------------------------
 (async function iniciar() {
-  // janela do jogo
   $("#jogo-nome").addEventListener("input", validarEscolha);
   $("#jogo-ciente").addEventListener("change", validarEscolha);
   $("#jogo-capa").addEventListener("change", quandoEscolherArquivo);
   $("#jogo-cancelar").onclick = () => $("#janela-jogo").close();
   $("#jogo-confirmar").onclick = confirmarJogo;
   $("#form-jogo").addEventListener("submit", (e) => e.preventDefault());
+  $("#foto-fechar").onclick = () => $("#janela-foto").close();
+  $("#janela-foto").addEventListener("click", (e) => e.target.id === "janela-foto" && $("#janela-foto").close());
 
   render();
 
@@ -1294,7 +2053,13 @@ window.addEventListener("hashchange", () => {
     aviso("Não deu para carregar a biblioteca do Supabase. Verifique sua conexão.", true);
     return;
   }
-  if (!CFG || !CFG.supabaseUrl || !CFG.supabaseAnonKey || CFG.supabaseUrl.includes("SEU-PROJETO") || CFG.supabaseAnonKey.includes("COLE")) {
+  if (
+    !CFG ||
+    !CFG.supabaseUrl ||
+    !CFG.supabaseAnonKey ||
+    CFG.supabaseUrl.includes("SEU-PROJETO") ||
+    CFG.supabaseAnonKey.includes("COLE")
+  ) {
     aviso("Preencha supabaseUrl e supabaseAnonKey no arquivo js/config.js.", true);
     return;
   }
@@ -1302,31 +2067,27 @@ window.addEventListener("hashchange", () => {
   sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
   const { data } = await sb.auth.getSession();
   session = data.session;
-  if (session) await salvarPerfil();
-  await verificarAdmin();
-  await carregar();
+  // perfil, admin e dados ao mesmo tempo (mais rápido que um depois do outro)
+  await Promise.all([session ? salvarPerfil() : null, verificarAdmin(), carregar()]);
 
   sb.auth.onAuthStateChange(async (_evento, s) => {
     const mudou = (s && s.user.id) !== meuId();
     session = s;
     if (!mudou) return;
     capas.clear();
-    if (s) await salvarPerfil();
-    await verificarAdmin();
+    await Promise.all([s ? salvarPerfil() : null, verificarAdmin()]);
     carregar();
   });
 
-  // Tempo real: muda a fase ou alguém entra/sai → recarrega
+  // 1) tempo real: mudou a edição (fase, alguém escolheu, status) ou alguém entrou/saiu
   sb.channel("amigo-oculto")
     .on("postgres_changes", { event: "*", schema: "public", table: "ao_edicoes" }, agendarRecarga)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "ao_participantes" },
-      agendarRecarga,
-    )
+    .on("postgres_changes", { event: "*", schema: "public", table: "ao_participantes" }, agendarRecarga)
     .subscribe();
 
-  // "X de Y já escolheram": confere a cada minuto, só com a aba visível
-  setInterval(atualizarContagem, 60_000);
-  document.addEventListener("visibilitychange", atualizarContagem);
+  // 2) conferência leve a cada 20 s (só com a aba visível)
+  setInterval(conferirVersao, 20_000);
+  // 3) ao voltar para a aba
+  document.addEventListener("visibilitychange", () => !document.hidden && conferirVersao());
+  window.addEventListener("focus", conferirVersao);
 })();

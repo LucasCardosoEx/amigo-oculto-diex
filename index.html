@@ -7,15 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <!--
-      Segurança: o navegador só roda scripts deste site e só conversa com o
-      Supabase. Imagens: do próprio site, do Discord (avatares) e do Supabase (capas).
+      Segurança: o navegador só roda scripts, fontes e sons deste site e só
+      conversa com o Supabase. Imagens: do próprio site, do Discord (avatares)
+      e do Supabase (capas).
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.discordapp.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <title>Amigo Oculto de Jogos DiEx</title>
+    <title>Amigo Oculto do DiEx</title>
     <meta
       name="description"
       content="Amigo oculto de jogos da comunidade DiEx: sorteio, escolha do jogo e revelação."
@@ -23,23 +24,24 @@
     <link rel="icon" type="image/png" sizes="32x32" href="img/icone-32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="img/icone-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="img/icone-180.png" />
-    <meta name="theme-color" content="#0b0d12" />
+    <meta name="theme-color" content="#140b16" />
 
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
-    <meta property="og:title" content="Amigo Oculto de Jogos DiEx" />
+    <meta property="og:title" content="Amigo Oculto do DiEx" />
     <meta
       property="og:description"
       content="Sorteie, escolha um jogo para o seu amigo oculto e zere o seu até o fim do ano."
     />
+    <meta property="og:image" content="https://lucascardosoex.github.io/amigo-oculto-diex/img/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,700;6..96,900&family=Inter:wght@400;500;600;700&display=swap"
-    />
-    <link rel="stylesheet" href="css/style.css?v=20261204a" />
+    <!-- fontes hospedadas no próprio site (sem Google Fonts) -->
+    <link rel="preload" href="fonts/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="css/style.css?v=20261204c" />
   </head>
   <body>
     <div class="pagina">
@@ -51,7 +53,8 @@
             alt=""
             width="36"
             height="36"
-          />DiEx <span>Amigo Oculto</span></a
+          /><span class="marca-txt">Amigo <em>Oculto</em></span
+          ><span class="marca-tag">DiEx</span></a
         >
         <div class="conta" id="conta" aria-live="polite">
           <span class="hint">Carregando…</span>
@@ -133,11 +136,30 @@
       </form>
     </dialog>
 
+    <!-- Janela de confirmação (no lugar do pop-up do navegador) -->
+    <dialog class="janela pergunta" id="janela-pergunta" aria-labelledby="pergunta-titulo">
+      <div class="janela-corpo">
+        <div class="pergunta-icone" id="pergunta-icone" aria-hidden="true">🎁</div>
+        <h2 id="pergunta-titulo"></h2>
+        <p id="pergunta-texto"></p>
+        <div class="janela-botoes">
+          <button type="button" class="ghost" id="pergunta-nao">Cancelar</button>
+          <button type="button" class="primario" id="pergunta-sim">Confirmar</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Ver um print grande -->
+    <dialog class="janela foto" id="janela-foto" aria-label="Print do jogo">
+      <img id="foto-grande" alt="" />
+      <button type="button" class="ghost fechar-foto" id="foto-fechar" aria-label="Fechar">×</button>
+    </dialog>
+
     <div class="toast" id="toast" role="status" hidden></div>
 
     <!-- biblioteca do Supabase hospedada no próprio site (v2.45.4), sem depender de CDN -->
     <script src="js/vendor/supabase.js?v=2.45.4"></script>
-    <script src="js/config.js?v=20261204a"></script>
-    <script src="js/app.js?v=20261204a"></script>
+    <script src="js/config.js?v=20261204c"></script>
+    <script src="js/app.js?v=20261204c"></script>
   </body>
 </html>

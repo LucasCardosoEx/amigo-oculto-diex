@@ -3,7 +3,8 @@
 --  Supabase → SQL Editor → New query → cole TUDO → Run (de uma vez só).
 --
 --  Rode DEPOIS do base.sql (que cria perfis, admins e o login do Discord).
---  Pode rodar de novo sem perder dados.
+--  Pode rodar de novo sem perder dados. Quando o site ganhar novidades,
+--  é só rodar este arquivo inteiro de novo: ele adiciona o que falta.
 --
 --  Regra geral de segurança: o site só LÊ as tabelas. Tudo que grava
 --  (inscrição, sorteio, escolha do jogo, sugestões, status) passa por
@@ -57,7 +58,7 @@ create table if not exists public.ao_pares (
   capa         text,
   escolhido_em timestamptz,
   status       text not null default 'nao_comecou'
-               check (status in ('nao_comecou', 'jogando', 'zerado')),
+               check (status in ('nao_comecou', 'jogando', 'zerado', 'desistiu')),
   status_em    timestamptz,
   primary key (ano, quem),
   unique (ano, tirou),
@@ -78,6 +79,16 @@ create table if not exists public.ao_sugestoes (
 );
 create index if not exists ao_sugestoes_por_autor on public.ao_sugestoes (ano, autor, para);
 
+-- Colunas que chegaram depois (o "add column if not exists" não mexe no que já existe)
+-- Datas do cronograma: vazias = sem prazo (igual ao Awards)
+alter table public.ao_edicoes add column if not exists inscricao_ate timestamptz;
+alter table public.ao_edicoes add column if not exists sorteio_em    timestamptz;
+alter table public.ao_edicoes add column if not exists escolha_ate   timestamptz;
+-- Prints opcionais das sugestões (caminhos na pasta privada ao-prints), até 6
+alter table public.ao_sugestoes add column if not exists prints text[] not null default '{}';
+alter table public.ao_sugestoes drop constraint if exists ao_sugestoes_prints_max;
+alter table public.ao_sugestoes add constraint ao_sugestoes_prints_max check (cardinality(prints) <= 6);
+
 -- ---------------------------------------------------------------------
 -- 2) Funções de apoio
 -- ---------------------------------------------------------------------
@@ -89,6 +100,20 @@ $$;
 create or replace function public.ao_participa(p_ano int, p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.ao_participantes where ano = p_ano and user_id = p_user);
+$$;
+
+-- Inscrição aberta = fase de inscrição e antes do prazo (se tiver prazo)
+create or replace function public.ao_inscricao_aberta(p_ano int) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select fase = 'inscricao' and (inscricao_ate is null or now() < inscricao_ate)
+                     from public.ao_edicoes where ano = p_ano), false);
+$$;
+
+-- Escolha aberta = fase do sorteio e antes do prazo de escolha (se tiver prazo)
+create or replace function public.ao_escolha_aberta(p_ano int) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select fase = 'sorteado' and (escolha_ate is null or now() < escolha_ate)
+                     from public.ao_edicoes where ano = p_ano), false);
 $$;
 
 -- Tira espaços das pontas e junta espaços repetidos
@@ -161,7 +186,7 @@ begin
            evita       = coalesce(public.ao_limpo(p_evita), '')
      where ano = p_ano and user_id = eu;
   else
-    if f <> 'inscricao' then raise exception 'As inscrições já fecharam.'; end if;
+    if not public.ao_inscricao_aberta(p_ano) then raise exception 'As inscrições já fecharam.'; end if;
     if not exists (select 1 from public.perfis where id = eu) then
       raise exception 'Seu perfil ainda não foi criado. Recarregue a página.';
     end if;
@@ -200,6 +225,9 @@ begin
   if public.ao_fase(p_ano) is distinct from 'sorteado' then
     raise exception 'Agora não é a fase de escolher o jogo.';
   end if;
+  if not public.ao_escolha_aberta(p_ano) then
+    raise exception 'O prazo para escolher o jogo acabou. Fale com o admin.';
+  end if;
   if v_jogo is null or char_length(v_jogo) > 120 then
     raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
   end if;
@@ -224,7 +252,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare eu uuid := auth.uid(); n int;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
-  if p_status not in ('nao_comecou', 'jogando', 'zerado') then raise exception 'Status inválido.'; end if;
+  if p_status not in ('nao_comecou', 'jogando', 'zerado', 'desistiu') then raise exception 'Status inválido.'; end if;
   if public.ao_fase(p_ano) is distinct from 'encerrado' then
     raise exception 'O status só abre depois da revelação.';
   end if;
@@ -236,13 +264,18 @@ end;
 $$;
 
 -- Adicionar sugestão para alguém (antes de encerrar). Máximo 30 por pessoa.
-create or replace function public.ao_sugerir(p_ano int, p_para uuid, p_titulo text, p_nota text)
+-- p_prints: até 6 prints já enviados para a SUA pasta em ao-prints (opcional).
+drop function if exists public.ao_sugerir(int, uuid, text, text);
+create or replace function public.ao_sugerir(
+  p_ano int, p_para uuid, p_titulo text, p_nota text, p_prints text[] default '{}')
 returns bigint language plpgsql security definer set search_path = public as $$
 declare
-  eu     uuid := auth.uid();
+  eu       uuid := auth.uid();
   v_titulo text := public.ao_limpo(p_titulo);
   v_nota   text := coalesce(public.ao_limpo(p_nota), '');
-  novo   bigint;
+  v_prints text[] := coalesce(p_prints, '{}');
+  pr       text;
+  novo     bigint;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
   if public.ao_fase(p_ano) not in ('inscricao', 'sorteado') then
@@ -256,12 +289,23 @@ begin
     raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
   end if;
   if char_length(v_nota) > 300 then raise exception 'Comentário grande demais.'; end if;
+  if cardinality(v_prints) > 6 then raise exception 'No máximo 6 prints por sugestão.'; end if;
+  if cardinality(v_prints) <> (select count(distinct x) from unnest(v_prints) x) then
+    raise exception 'Print repetido.';
+  end if;
+  foreach pr in array v_prints loop
+    if pr !~ ('^' || p_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg)$')
+       or not exists (select 1 from storage.objects where bucket_id = 'ao-prints' and name = pr)
+       or exists (select 1 from public.ao_sugestoes where pr = any(prints)) then
+      raise exception 'Print inválido. Envie de novo.';
+    end if;
+  end loop;
   if (select count(*) from public.ao_sugestoes
        where ano = p_ano and autor = eu and para = p_para) >= 30 then
     raise exception 'Limite de 30 sugestões por pessoa.';
   end if;
-  insert into public.ao_sugestoes (ano, autor, para, titulo, nota)
-  values (p_ano, eu, p_para, v_titulo, v_nota) returning id into novo;
+  insert into public.ao_sugestoes (ano, autor, para, titulo, nota, prints)
+  values (p_ano, eu, p_para, v_titulo, v_nota, v_prints) returning id into novo;
   return novo;
 end;
 $$;
@@ -391,22 +435,44 @@ begin
 end;
 $$;
 
+-- Cronograma: datas de inscrição, sorteio e escolha + prazo para zerar.
+-- Data vazia (null) = sem prazo. As de inscrição e escolha valem no banco:
+-- passou do horário, ninguém entra nem escolhe mais. A do sorteio é só aviso.
+create or replace function public.ao_definir_datas(
+  p_ano int, p_inscricao_ate timestamptz, p_sorteio_em timestamptz,
+  p_escolha_ate timestamptz, p_prazo date)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  if p_prazo is null then raise exception 'O prazo para zerar é obrigatório.'; end if;
+  update public.ao_edicoes
+     set inscricao_ate = p_inscricao_ate, sorteio_em = p_sorteio_em,
+         escolha_ate = p_escolha_ate, prazo = p_prazo
+   where ano = p_ano;
+  if not found then raise exception 'Essa edição não existe.'; end if;
+end;
+$$;
+
 -- Funções: ninguém anônimo chama; logado chama (cada uma confere o resto)
 revoke execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
-  public.ao_sugerir(int, uuid, text, text), public.ao_apagar_sugestao(bigint),
+  public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
-  public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean)
+  public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
+  public.ao_definir_datas(int, timestamptz, timestamptz, timestamptz, date),
+  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int)
   from public, anon;
 grant execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
-  public.ao_sugerir(int, uuid, text, text), public.ao_apagar_sugestao(bigint),
+  public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
-  public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean)
+  public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
+  public.ao_definir_datas(int, timestamptz, timestamptz, timestamptz, date),
+  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int)
   to authenticated;
 
 -- ---------------------------------------------------------------------
@@ -431,7 +497,7 @@ declare
 begin
   return eu is not null and v_ano is not null
      and nome ~ ('^' || v_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg|png)$')
-     and public.ao_fase(v_ano) = 'sorteado'
+     and public.ao_escolha_aberta(v_ano)
      and exists (select 1 from public.ao_pares p where p.ano = v_ano and p.quem = eu and p.jogo is null)
      and (select count(*) from storage.objects o
            where o.bucket_id = 'ao-capas' and o.name like v_ano || '/' || eu || '/%') < 10;
@@ -477,6 +543,108 @@ create policy "ao capas apaga" on storage.objects for delete to authenticated
 -- Sem política de UPDATE: ninguém troca o arquivo de uma capa já enviada.
 
 -- ---------------------------------------------------------------------
+-- 6a) Prints das sugestões (Storage)
+--   Pasta privada "ao-prints". Caminho: <ano>/<seu id>/<nome aleatório>.webp
+--   Seguem a mesma regra das sugestões: só quem enviou vê até a revelação.
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('ao-prints', 'ao-prints', false, 1572864, array['image/webp', 'image/jpeg'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+create or replace function public.ao_pode_enviar_print(nome text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare
+  eu    uuid := auth.uid();
+  v_ano int  := public.ao_ano_do_arquivo(nome);
+begin
+  return eu is not null and v_ano is not null
+     and nome ~ ('^' || v_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg)$')
+     and public.ao_fase(v_ano) in ('inscricao', 'sorteado')
+     and public.ao_participa(v_ano, eu)
+     and (select count(*) from storage.objects o
+           where o.bucket_id = 'ao-prints' and o.name like v_ano || '/' || eu || '/%') < 300;
+end;
+$$;
+
+create or replace function public.ao_pode_ver_print(nome text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare
+  eu    uuid := auth.uid();
+  v_ano int  := public.ao_ano_do_arquivo(nome);
+begin
+  return eu is not null and v_ano is not null
+     and (split_part(nome, '/', 2) = eu::text or public.ao_fase(v_ano) = 'encerrado');
+end;
+$$;
+
+-- apaga só os seus e só se não estão numa sugestão (ou se a edição não encerrou)
+create or replace function public.ao_pode_apagar_print(nome text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare eu uuid := auth.uid();
+begin
+  return eu is not null
+     and split_part(nome, '/', 2) = eu::text
+     and public.ao_fase(public.ao_ano_do_arquivo(nome)) is distinct from 'encerrado'
+     and not exists (select 1 from public.ao_sugestoes where nome = any(prints));
+end;
+$$;
+
+revoke execute on function public.ao_pode_enviar_print(text), public.ao_pode_ver_print(text),
+  public.ao_pode_apagar_print(text) from public, anon;
+grant execute on function public.ao_pode_enviar_print(text), public.ao_pode_ver_print(text),
+  public.ao_pode_apagar_print(text) to authenticated;
+
+drop policy if exists "ao prints envia" on storage.objects;
+drop policy if exists "ao prints ve"    on storage.objects;
+drop policy if exists "ao prints apaga" on storage.objects;
+
+create policy "ao prints envia" on storage.objects for insert to authenticated
+  with check (bucket_id = 'ao-prints' and public.ao_pode_enviar_print(name));
+create policy "ao prints ve" on storage.objects for select to authenticated
+  using (bucket_id = 'ao-prints' and public.ao_pode_ver_print(name));
+create policy "ao prints apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'ao-prints' and public.ao_pode_apagar_print(name));
+
+-- ---------------------------------------------------------------------
+-- 6b) Atualização ao vivo
+--   Toda vez que alguém escolhe o jogo ou muda o status, a edição ganha
+--   uma "versão" nova e a contagem pública de quem já escolheu. Como a
+--   edição é pública e está no tempo real, todo mundo com o site aberto
+--   é avisado na hora, sem o aviso dizer QUEM mudou nem O QUÊ.
+-- ---------------------------------------------------------------------
+alter table public.ao_pares drop constraint if exists ao_pares_status_check;
+alter table public.ao_pares add constraint ao_pares_status_check
+  check (status in ('nao_comecou', 'jogando', 'zerado', 'desistiu'));
+
+alter table public.ao_edicoes add column if not exists escolheram int not null default 0;
+alter table public.ao_edicoes add column if not exists versao bigint not null default 0;
+
+create or replace function public.ao_avisar_mudanca() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_ano int;
+begin
+  v_ano := case when tg_op = 'DELETE' then old.ano else new.ano end;
+  update public.ao_edicoes
+     set versao = versao + 1,
+         escolheram = (select count(*) from public.ao_pares where ano = v_ano and jogo is not null)
+   where ano = v_ano;
+  return null;
+end;
+$$;
+revoke execute on function public.ao_avisar_mudanca() from public, anon, authenticated;
+
+drop trigger if exists ao_pares_avisa on public.ao_pares;
+create trigger ao_pares_avisa
+  after insert or update or delete on public.ao_pares
+  for each row execute function public.ao_avisar_mudanca();
+
+update public.ao_edicoes e
+   set escolheram = (select count(*) from public.ao_pares p where p.ano = e.ano and p.jogo is not null);
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin
@@ -493,4 +661,5 @@ select
   (select count(*) from public.admins) as admins,
   (select count(*) from pg_tables
     where schemaname = 'public' and tablename like 'ao\_%' and rowsecurity) as tabelas_com_rls,
-  (select count(*) from storage.buckets where id = 'ao-capas' and not public) as pasta_de_capas_privada;
+  (select count(*) from storage.buckets where id in ('ao-capas', 'ao-prints') and not public) as pastas_privadas,
+  (select count(*) from pg_trigger where tgname = 'ao_pares_avisa') as atualizacao_ao_vivo;
