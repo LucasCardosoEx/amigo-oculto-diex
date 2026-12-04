@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <!--
+      Segurança: o navegador só roda scripts deste site e só conversa com o
+      Supabase. Imagens: do próprio site, do Discord (avatares) e do Supabase (capas).
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.discordapp.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Amigo Oculto de Jogos DiEx</title>
+    <meta
+      name="description"
+      content="Amigo oculto de jogos da comunidade DiEx: sorteio, escolha do jogo e revelação."
+    />
+    <link rel="icon" type="image/png" sizes="32x32" href="img/icone-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="img/icone-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="img/icone-180.png" />
+    <meta name="theme-color" content="#0b0d12" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content="Amigo Oculto de Jogos DiEx" />
+    <meta
+      property="og:description"
+      content="Sorteie, escolha um jogo para o seu amigo oculto e zere o seu até o fim do ano."
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,700;6..96,900&family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="css/style.css?v=20261204a" />
+  </head>
+  <body>
+    <div class="pagina">
+      <header class="topo">
+        <a class="marca" href="#/"
+          ><img
+            class="marca-icone"
+            src="img/icone-180.png"
+            alt=""
+            width="36"
+            height="36"
+          />DiEx <span>Amigo Oculto</span></a
+        >
+        <div class="conta" id="conta" aria-live="polite">
+          <span class="hint">Carregando…</span>
+        </div>
+      </header>
+
+      <nav class="abas" id="abas" aria-label="Páginas"></nav>
+
+      <div class="notice" id="aviso" role="alert" hidden></div>
+
+      <main id="app" tabindex="-1"></main>
+
+      <footer class="rodape">
+        <p>
+          Feito por <b>ArthasEx</b> para a comunidade DiEx, com o apoio do
+          Claude, da Anthropic.
+        </p>
+        <p class="hint">
+          O login pelo Discord usa só seu nick e sua foto. Quem você tirou, o
+          jogo que você escolheu e as suas listas de sugestões ficam ocultos
+          para todo mundo (inclusive o admin) até a revelação.
+        </p>
+      </footer>
+    </div>
+
+    <!-- Janela de escolha do jogo -->
+    <dialog class="janela" id="janela-jogo" aria-labelledby="janela-titulo">
+      <form method="dialog" class="janela-corpo" id="form-jogo" novalidate>
+        <h2 id="janela-titulo">Escolher o jogo</h2>
+        <p class="hint" id="janela-para"></p>
+
+        <label class="campo">
+          <span>Nome do jogo</span>
+          <input
+            type="text"
+            id="jogo-nome"
+            maxlength="120"
+            autocomplete="off"
+            required
+            placeholder="Ex.: Hollow Knight"
+          />
+        </label>
+
+        <div class="campo">
+          <span>Capa do jogo <b class="obrig">(obrigatória)</b></span>
+          <div class="capa-escolha">
+            <label class="capa-preview" id="capa-preview" for="jogo-capa">
+              <span>Toque para escolher a imagem</span>
+            </label>
+            <div class="capa-info">
+              <input
+                type="file"
+                id="jogo-capa"
+                accept="image/png,image/jpeg,image/webp"
+              />
+              <p class="hint">
+                PNG, JPG ou WEBP. A imagem é cortada em pé (3:4) e reduzida
+                antes de enviar.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <label class="confirma">
+          <input type="checkbox" id="jogo-ciente" />
+          <span
+            >Entendi que, depois de confirmar, não dá para trocar o jogo.</span
+          >
+        </label>
+
+        <div class="janela-botoes">
+          <button type="button" class="ghost" id="jogo-cancelar">
+            Cancelar
+          </button>
+          <button type="button" class="primario" id="jogo-confirmar" disabled>
+            Confirmar jogo
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <!-- biblioteca do Supabase hospedada no próprio site (v2.45.4), sem depender de CDN -->
+    <script src="js/vendor/supabase.js?v=2.45.4"></script>
+    <script src="js/config.js?v=20261204a"></script>
+    <script src="js/app.js?v=20261204a"></script>
+  </body>
+</html>
