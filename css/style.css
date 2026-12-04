@@ -858,3 +858,28 @@ button.print:hover { border-color: var(--ouro); }
   .quadro-item.meu .quadro-txt { justify-items: center; }
 }
 .sugestoes li div.prints { display: flex; }
+
+/* ---------- Botão exclusivo do admin (no topo, ao lado do nick) ---------- */
+.botao-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--fita-ink);
+  background: var(--ouro);
+  border: 1px solid var(--ouro);
+  box-shadow: 0 2px 0 #b8871f;
+}
+.botao-admin:hover { background: #ffd56e; }
+.botao-admin.ativo { outline: 2px solid var(--fita); outline-offset: 2px; }
+.adm-icone { font-size: 15px; line-height: 1; }
+@media (max-width: 600px) {
+  .botao-admin { width: 38px; padding: 0; justify-content: center; }
+  .adm-txt { display: none; }
+}

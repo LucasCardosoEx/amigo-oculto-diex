@@ -1222,6 +1222,15 @@ function renderConta() {
   box.append(bSom);
   if (!sb) return;
   if (session) {
+    // botão exclusivo do admin, separado das abas da galera
+    if (souAdmin) {
+      const adm = el("a", "botao-admin" + (rotaAtual() === "admin" ? " ativo" : ""));
+      adm.href = "#/admin";
+      adm.title = "Painel do admin";
+      adm.append(el("span", "adm-icone", "⚙"), el("span", "adm-txt", "Admin"));
+      if (rotaAtual() === "admin") adm.setAttribute("aria-current", "page");
+      box.append(adm);
+    }
     box.append(
       avatar(meuId()),
       el("span", "conta-nick", perfil(meuId()).nick),
@@ -1241,7 +1250,6 @@ function renderAbas(rota) {
   const nav = $("#abas");
   nav.replaceChildren();
   const abas = [["", "Início"]];
-  if (souAdmin) abas.push(["admin", "Admin"]);
   if (edicao && session && participo()) abas.push(["sugestoes", "Sugestões"]);
   if (edicao && edicao.fase === "encerrado") {
     abas.push(["revelacao", "Revelação"], ["progresso", "Progresso"]);
