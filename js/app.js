@@ -48,11 +48,11 @@ function gravarLocal(chave, valor) {
 //  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
 // ---------------------------------------------------------------------
 // Sons só em momentos marcantes (sem som de clique)
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado"];
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost"];
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
-const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3 };
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.63 };
 
 function som(nome) {
   try {
@@ -770,6 +770,7 @@ async function sugerir(para, form) {
   }
   const meuPar = pares.find((p) => p.quem === meuId());
   if (meuPar && meuPar.tirou === para && lerLocal(chavePresente()) === "1") som("hmm");
+  else som("sugestao");
   // mostra na hora usando as imagens que já estão no navegador
   enviados.forEach((c, k) => capas.set(c, { url: URL.createObjectURL(pend[k]), expira: Date.now() + 3600_000 }));
   printsPendentes.delete(para);
@@ -1715,7 +1716,7 @@ function viewSugestoes() {
     f.oninput = () => rascunhos.set(p.user_id, { titulo: t.value, nota: n.value });
     n.placeholder = "Comentário, trailer do jogo, etc. (opcional)";
     n.setAttribute("aria-label", "Comentário");
-    const b = botao("Adicionar", "primario");
+    const b = semSom(botao("Adicionar", "primario")); // toca o som da sugestão ao dar certo
     b.type = "submit";
     f.append(t, n);
     if (colunasNovas) {
@@ -2178,6 +2179,33 @@ window.addEventListener("hashchange", () => {
     if (alvo.closest("[data-sem-som], .segmentado, .marca")) return;
     som("confirmar");
   });
+
+  // hover: só com mouse de verdade, uma vez por elemento, sem metralhar
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    let ultimo = null,
+      quando = 0;
+    document.addEventListener("mouseover", (e) => {
+      const alvo = e.target.closest && e.target.closest("button, a[href], label.botao-print, .print");
+      if (!alvo || alvo === ultimo || alvo.disabled) return;
+      ultimo = alvo;
+      const agora = Date.now();
+      if (agora - quando < 70) return;
+      quando = agora;
+      som("hover");
+    });
+    document.addEventListener("mouseout", (e) => {
+      if (ultimo && !ultimo.contains(e.relatedTarget)) ultimo = null;
+    });
+  }
+
+  // trilha surpresa: com a aba aberta e visível, ~1 chance em 45 por minuto
+  // (em média uma vez a cada 45 min), nunca durante a revelação
+  let interagiu = false;
+  document.addEventListener("pointerdown", () => (interagiu = true), { once: true });
+  setInterval(() => {
+    if (!interagiu || document.hidden || rufando) return;
+    if (Math.random() < 1 / 45) som("ost");
+  }, 60_000);
 
   $("#jogo-nome").addEventListener("input", validarEscolha);
   $("#jogo-ciente").addEventListener("change", validarEscolha);
