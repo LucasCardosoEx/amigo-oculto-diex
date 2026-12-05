@@ -50,7 +50,9 @@ function gravarLocal(chave, valor) {
 // Sons só em momentos marcantes (sem som de clique)
 const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3"];
 const audios = {};
-const VOLUME = 0.45; // volume fixo, agradável
+const VOLUME = 0.28; // volume geral, fixo
+// alguns sons soam mais altos que outros: aqui ficam mais baixos
+const AJUSTE = { hl3: 0.45, desistiu: 0.8, tambor: 0.85, primeiro: 0.85 };
 
 function som(nome) {
   try {
@@ -60,7 +62,7 @@ function som(nome) {
       a.preload = "auto";
     }
     a.currentTime = 0;
-    a.volume = VOLUME;
+    a.volume = Math.min(1, VOLUME * (AJUSTE[nome] || 1));
     const p = a.play();
     if (p) p.catch(() => {});
   } catch {}
