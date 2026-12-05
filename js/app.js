@@ -1374,6 +1374,15 @@ function renderRodape() {
 function renderConta() {
   const box = $("#conta");
   box.replaceChildren();
+  // atalho para o site do DiEx Awards (abre numa aba nova)
+  const aw = el("a", "botao-awards");
+  aw.href = "https://lucascardosoex.github.io/DiExAwardsVote2026/";
+  aw.target = "_blank";
+  aw.rel = "noopener";
+  aw.title = "DiEx Awards";
+  aw.setAttribute("aria-label", "Abrir o DiEx Awards");
+  aw.append(el("span", null, "🏆"), el("span", "aw-txt", "Awards"));
+  box.append(aw);
   if (!sb) return;
   if (session) {
     // botão exclusivo do admin, separado das abas da galera

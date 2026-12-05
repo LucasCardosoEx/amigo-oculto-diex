@@ -1446,3 +1446,25 @@ button.print:hover { border-color: var(--ouro); }
   .rodape-cols { grid-template-columns: 1fr; gap: 24px; }
 }
 .rodape .marca { font-family: var(--display); font-weight: 800; font-size: 20px; gap: 6px; color: var(--fg); text-decoration: none; }
+
+/* ---------- Atalho para o DiEx Awards (topo) ---------- */
+.botao-awards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 201, 77, 0.45);
+  background: linear-gradient(135deg, rgba(255, 201, 77, 0.14), transparent 70%), var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.botao-awards:hover { border-color: var(--ouro); }
+@media (max-width: 600px) {
+  .botao-awards { width: 38px; padding: 0; justify-content: center; }
+  .aw-txt { display: none; }
+}
