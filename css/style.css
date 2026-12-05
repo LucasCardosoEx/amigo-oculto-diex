@@ -1345,3 +1345,22 @@ button.print:hover { border-color: var(--ouro); }
   .res-grade { grid-template-columns: 1fr; }
   .res-item { grid-template-columns: 1fr 120px; min-height: 170px; }
 }
+
+/* Resultados: edição em andamento */
+.res-fase { text-align: center; font-weight: 700; color: var(--ouro); margin: 0 0 14px; }
+.res-fase.sub { color: var(--muted); font-weight: 500; margin: 0; }
+.res-pessoa.espera { --cor: #5b4a60; color: var(--fg); }
+.res-pessoa.espera .res-status { color: #d6c6da; }
+.res-segredo {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  aspect-ratio: auto;
+  font-size: 46px;
+  background: repeating-linear-gradient(135deg, rgba(255, 79, 109, 0.12) 0 12px, transparent 12px 26px), #1f1222;
+}
+.res-item.espera { animation: respira 3s ease-in-out infinite; }
+@keyframes respira { 50% { box-shadow: 0 10px 30px rgba(255, 79, 109, 0.18); } }
+.res-painel .contagem { margin-top: 0; }

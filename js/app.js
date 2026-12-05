@@ -1372,7 +1372,7 @@ function renderAbas(rota) {
     abas.push(["revelacao", "Revelação"], ["progresso", "Progresso"]);
     if (session && !participo()) abas.push(["sugestoes", "Sugestões"]);
   }
-  if (session && edicoesReveladas.length) abas.push(["resultados", "Resultados"]);
+  if (edicao || edicoesReveladas.length) abas.push(["resultados", "Resultados"]);
   if (abas.length < 2) return (nav.hidden = true);
   nav.hidden = false;
   abas.forEach(([r, t]) => {
@@ -2144,25 +2144,62 @@ function cartaoResultadoPar(p, ed) {
   return c;
 }
 
+// Edições da aba: a atual (se ainda não revelou) aparece como "em andamento"
+function edicoesDaAba() {
+  const lista = [...edicoesReveladas];
+  if (edicao && edicao.fase !== "encerrado" && !lista.some((e) => e.ano === edicao.ano))
+    lista.unshift({ ...edicao, andamento: true });
+  return lista.sort((a, b) => b.ano - a.ano);
+}
+
+// Edição em andamento: só o que já é público (inscritos, fase e contagem), nada do sorteio
+function painelAndamento(ed) {
+  const painel = el("section", "res-painel");
+  const fase = {
+    inscricao: inscricaoAberta() ? "Inscrições abertas" : "Inscrições encerradas · aguardando o sorteio",
+    sorteado: "Sorteio feito · escolhendo os jogos",
+  }[ed.fase];
+  painel.append(el("p", "res-fase", "⏳ " + fase));
+  if (ed.fase === "sorteado") painel.append(barraContagem());
+  const g = el("div", "res-grade");
+  participantes.forEach((p) => {
+    const c = el("article", "res-item espera");
+    const pes = el("div", "res-pessoa espera");
+    pes.append(
+      avatar(p.user_id, "res-av"),
+      el("b", "res-nick", perfil(p.user_id).nick),
+      el("span", "res-status", ed.fase === "inscricao" ? "Inscrito" : "Aguardando revelação"),
+    );
+    const capa = el("div", "res-capa");
+    capa.append(el("div", "capa res-segredo", "🎁"));
+    c.append(pes, capa);
+    g.append(c);
+  });
+  if (!participantes.length) g.append(el("p", "hint", "Ninguém se inscreveu ainda."));
+  painel.append(g, el("h2", "res-titulo", `Amigo Oculto DiEx ${ed.ano}`), el("p", "res-fase sub", "Em andamento · o resultado aparece aqui na revelação"));
+  return painel;
+}
+
 function viewResultados() {
   const app = $("#app");
-  if (!session || !edicoesReveladas.length) {
+  const eds = edicoesDaAba();
+  if (!eds.length) {
     app.append(cabecalho("Resultados", "Os resultados aparecem aqui depois que cada edição é revelada."));
     return;
   }
-  if (!edicoesReveladas.some((e) => e.ano === anoResultado)) anoResultado = edicoesReveladas[0].ano;
-  const ed = edicoesReveladas.find((e) => e.ano === anoResultado);
+  if (!eds.some((e) => e.ano === anoResultado)) anoResultado = eds[0].ano;
+  const ed = eds.find((e) => e.ano === anoResultado);
 
   const h = el("section", "hero");
   h.append(el("h1", null, "Resultados"), el("p", "sub", souAdmin
     ? "Edições já reveladas. Como admin, você ajusta o status de cada um."
-    : "Edições já reveladas e como cada um terminou."));
+    : "Todas as edições: a atual em andamento e as já reveladas, com como cada um terminou."));
   app.append(h);
 
-  if (edicoesReveladas.length > 1) {
+  if (eds.length > 1 || ed.andamento) {
     const anos = el("div", "res-anos");
-    edicoesReveladas.forEach((e) => {
-      const b = botao(String(e.ano), e.ano === anoResultado ? "ativa" : "", () => {
+    eds.forEach((e) => {
+      const b = botao(e.andamento ? `${e.ano} · em andamento` : String(e.ano), e.ano === anoResultado ? "ativa" : "", () => {
         anoResultado = e.ano;
         render(true);
       });
@@ -2172,6 +2209,14 @@ function viewResultados() {
     app.append(anos);
   }
 
+  if (ed.andamento) {
+    app.append(painelAndamento(ed));
+    return;
+  }
+  if (!session) {
+    app.append(el("p", "cartao hint centro", "Entre com o Discord para ver os resultados."));
+    return;
+  }
   const lista = resultados.get(ed.ano);
   if (lista === undefined) carregarResultado(ed.ano);
   if (!lista) {
