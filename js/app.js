@@ -1807,14 +1807,14 @@ function cartaoPar(p, grande) {
 }
 
 let rufando = false;
-const ESPERA_REVELAR = 7400; // ms: tempo do suspense antes de cada par (acompanha o tambor.mp3)
+const ESPERA_REVELAR = 8400; // ms: tempo do suspense antes de cada par (acompanha o tambor.mp3)
 function revelarProximo() {
   if (rufando) return;
   rufando = true;
   som("tambor");
   const palco = document.querySelector(".palco");
   if (palco) palco.classList.add("rufando");
-  // espera o som do tambor (baú do Zelda, ~7,4 s) antes de mostrar o par
+  // espera o som do tambor (baú do Zelda, ~8,4 s) antes de mostrar o par
   setTimeout(() => {
     rufando = false;
     revelados++;
