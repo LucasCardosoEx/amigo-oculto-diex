@@ -1133,3 +1133,9 @@ button.print:hover { border-color: var(--ouro); }
 .lista .sugestoes .icone-x { position: absolute; top: 4px; right: 4px; width: 24px; min-height: 24px; font-size: 15px; }
 .lista .participante-topo { flex-wrap: wrap; row-gap: 6px; }
 .lista .participante-topo h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* sugestões: 2 pessoas por linha (2x2); no celular, 1 por linha */
+.grade-listas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 700px) {
+  .grade-listas { grid-template-columns: 1fr; }
+}
