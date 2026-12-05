@@ -48,12 +48,11 @@ function gravarLocal(chave, valor) {
 //  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
 // ---------------------------------------------------------------------
 // Sons só em momentos marcantes (sem som de clique)
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase"];
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3"];
 const audios = {};
-let mudo = lerLocal("ao_mudo") === "1";
+const VOLUME = 0.45; // volume fixo, agradável
 
 function som(nome) {
-  if (mudo) return;
   try {
     let a = audios[nome];
     if (!a) {
@@ -61,18 +60,12 @@ function som(nome) {
       a.preload = "auto";
     }
     a.currentTime = 0;
-    a.volume = 0.7;
+    a.volume = VOLUME;
     const p = a.play();
     if (p) p.catch(() => {});
   } catch {}
 }
 
-function alternarSom() {
-  mudo = !mudo;
-  gravarLocal("ao_mudo", mudo ? "1" : "0");
-
-  renderConta();
-}
 
 // ---------------------------------------------------------------------
 //  Confete (leve, some sozinho; desligado se o sistema pede menos animação)
@@ -565,6 +558,7 @@ async function carregarTudo() {
   }
 
   const mudouFase = edicao && novaEdicao && edicao.fase !== novaEdicao.fase;
+  const antesEscolheram = contagem ? contagem.escolheram : null;
   edicao = novaEdicao;
   participantes = np;
   pares = npr;
@@ -585,7 +579,40 @@ async function carregarTudo() {
       inscricao: "As inscrições foram reabertas.",
     };
     toast(msgs[edicao.fase] || "Atualizado.");
+  } else if (
+    souAdmin &&
+    edicao &&
+    edicao.fase === "sorteado" &&
+    contagem &&
+    antesEscolheram != null &&
+    antesEscolheram < contagem.participantes &&
+    contagem.escolheram === contagem.participantes
+  ) {
+    som("todos");
+    toast("Todo mundo escolheu! Já dá para encerrar. 🎉");
   }
+  avisoUltimoDia();
+}
+
+// Último dia do prazo: aviso uma vez por dia para quem ainda não zerou
+function hojeBR() {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }); // AAAA-MM-DD
+}
+function ultimoDia() {
+  return edicao && edicao.fase === "encerrado" && hojeBR() === edicao.prazo;
+}
+function avisoUltimoDia() {
+  if (!ultimoDia() || !session) return;
+  const meu = pares.find((p) => p.tirou === meuId());
+  if (!meu || !meu.jogo || meu.status === "zerado" || meu.status === "desistiu") return;
+  const chave = "ao_ultimo_" + edicao.prazo;
+  if (lerLocal(chave)) return;
+  gravarLocal(chave, "1");
+  som("ultimodia");
+  toast("Último dia para zerar! ⏰");
+}
+function faixaUltimoDia() {
+  return el("div", "faixa-ultimo", "⏰ Último dia! O prazo para zerar acaba hoje às 23h59.");
 }
 
 // ---------------------------------------------------------------------
@@ -699,6 +726,8 @@ async function sugerir(para, form) {
     if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
     return;
   }
+  const meuPar = pares.find((p) => p.quem === meuId());
+  if (meuPar && meuPar.tirou === para && lerLocal(chavePresente()) === "1") som("hmm");
   // mostra na hora usando as imagens que já estão no navegador
   enviados.forEach((c, k) => capas.set(c, { url: URL.createObjectURL(pend[k]), expira: Date.now() + 3600_000 }));
   printsPendentes.delete(para);
@@ -753,13 +782,19 @@ async function mudarStatus(status) {
     return;
   const antes = meu.status;
   meu.status = status;
+  meu.status_em = new Date().toISOString();
   render(true);
   const ok = await chamar("ao_mudar_status", { p_ano: edicao.ano, p_status: status }, null);
   if (!ok) {
     meu.status = antes;
     return render(true);
   }
-  if (status === "zerado") {
+  const primeiro = status === "zerado" && !pares.some((p) => p !== meu && p.status === "zerado");
+  if (primeiro) {
+    som("primeiro");
+    confete(200);
+    toast("Primeiro a zerar da edição! 🥇");
+  } else if (status === "zerado") {
     som("zerou");
     confete(120);
     toast("Zerou! 🏆");
@@ -1226,11 +1261,6 @@ async function baixarRelatorio(b) {
 function renderConta() {
   const box = $("#conta");
   box.replaceChildren();
-  const bSom = botao(mudo ? "🔇" : "🔊", "ghost icone-som", alternarSom);
-  bSom.setAttribute("aria-label", mudo ? "Ligar os sons" : "Desligar os sons");
-  bSom.setAttribute("aria-pressed", String(!mudo));
-  bSom.title = mudo ? "Sons desligados" : "Sons ligados";
-  box.append(bSom);
   if (!sb) return;
   if (session) {
     // botão exclusivo do admin, separado das abas da galera
@@ -1357,6 +1387,7 @@ function viewInicio() {
       app.append(el("p", "cartao hint", "Você não entrou nesta edição. Fica para a próxima!"));
     app.append(barraContagem());
   } else {
+    if (ultimoDia()) app.append(faixaUltimoDia());
     app.append(cartaoResultado());
   }
 
@@ -1712,6 +1743,7 @@ function cartaoPar(p, grande) {
   if (p.jogo) {
     const j = el("div", "par-jogo");
     j.append(imgCapa(p.capa, p.jogo, grande ? "grande" : "pequena"), el("h3", "jogo-nome", p.jogo));
+    if (/(^|[^0-9])3([^0-9]|$)|\bIII\b/i.test(p.jogo)) j.append(el("p", "hint tres", "Pelo menos alguém lançou o 3."));
     c.append(j);
   } else {
     c.append(el("p", "hint", "Não escolheu um jogo a tempo."));
@@ -1806,8 +1838,24 @@ function cartaoProgresso(p, meu) {
   t.append(el("h3", "jogo-nome", p.jogo), el("p", "hint", "escolhido por " + perfil(p.quem).nick));
   if (meu) t.append(seletorStatus(p.status));
   else t.append(el("span", "pill " + p.status, rotuloStatus(p.status)));
+  const selos = el("div", "selos");
+  if (p.status === "zerado" && p === primeiroAZerar()) selos.append(el("span", "selo ouro", "🥇 Primeiro a zerar"));
+  if (
+    p.status === "zerado" &&
+    p.status_em &&
+    edicao.encerrado_em &&
+    new Date(p.status_em) - new Date(edicao.encerrado_em) < 86_400_000
+  )
+    selos.append(el("span", "selo", "⚡ Speedrunner"));
+  if (selos.childElementCount) t.append(selos);
   c.append(t);
   return c;
+}
+
+function primeiroAZerar() {
+  return pares
+    .filter((p) => p.status === "zerado" && p.status_em)
+    .sort((a, b) => new Date(a.status_em) - new Date(b.status_em))[0];
 }
 
 function viewProgresso() {
@@ -1826,6 +1874,7 @@ function viewProgresso() {
     ),
   );
 
+  if (ultimoDia()) app.append(faixaUltimoDia());
   const com = pares.filter((p) => p.jogo);
   const meu = com.find((p) => p.tirou === meuId());
   if (meu) {

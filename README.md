@@ -87,7 +87,7 @@ Ficam na pasta `songs/`. Para trocar, substitua o arquivo **mantendo o nome** (c
 | `zerou.mp3` | Ao marcar "Zerei" |
 | `desistiu.mp3` | Ao marcar "Desisti" |
 
-Cada pessoa liga/desliga os sons no botão 🔊 do topo.
+Os sons tocam num volume fixo e baixo (constante `VOLUME` no começo do `js/app.js`).
 
 ## Tela de carregamento
 

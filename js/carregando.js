@@ -49,9 +49,15 @@
     frase.textContent = FRASES[f++ % FRASES.length];
   }
   proxima();
-  trocaFrase();
   var t1 = setInterval(proxima, 1300);
-  var t2 = setInterval(trocaFrase, 2200);
+  var t2;
+  if (Math.random() < 0.02 || /hl3/.test(location.search)) {
+    frase.textContent = "Carregando Half-Life 3…";
+    tela.classList.add("raro");
+  } else {
+    trocaFrase();
+    t2 = setInterval(trocaFrase, 2200);
+  }
   var inicio = Date.now();
 
   // chamado pelo app.js quando a primeira carga termina
