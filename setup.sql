@@ -733,6 +733,52 @@ revoke all on public.online from anon, authenticated;
 grant select, insert, update on public.online to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 6d) Edições antigas (antes do site): 2024 e 2025
+--   Montadas a partir dos prints. Qualquer um vê; só o admin edita
+--   (status, jogo e quem escolheu). Fotos e capas ficam em img/historico/.
+--   Rodar o setup de novo NÃO desfaz o que você editou.
+-- ---------------------------------------------------------------------
+create table if not exists public.ao_historico (
+  ano      int  not null check (ano between 2000 and 2100),
+  ordem    int  not null,
+  nome     text not null check (char_length(nome) between 1 and 40),
+  usuario  text not null default '' check (char_length(usuario) <= 40),
+  avatar   text not null default '',
+  escolheu text not null default '' check (char_length(escolheu) <= 40),
+  jogo     text not null check (char_length(jogo) between 1 and 120),
+  capa     text not null default '',
+  status   text not null default 'nao_comecou'
+           check (status in ('nao_comecou', 'jogando', 'zerado', 'desistiu', 'atrasado')),
+  primary key (ano, ordem)
+);
+
+insert into public.ao_historico (ano, ordem, nome, usuario, avatar, escolheu, jogo, capa, status) values
+  (2024, 1, 'Alazard',          'vampiribeck', 'img/historico/2024-alazard-avatar.webp',   'Unundark',         'Naruto Shippuden: Ultimate Ninja Storm 4', 'img/historico/2024-alazard-capa.webp',   'zerado'),
+  (2024, 2, 'Lironai',          'bern_rezz',   'img/historico/2024-lironai-avatar.webp',   'Alazard',          'Elden Ring',                               'img/historico/2024-lironai-capa.webp',   'zerado'),
+  (2024, 3, 'ArthasEx',         'arthasex',    'img/historico/2024-arthasex-avatar.webp',  'Lironai',          'Fear & Hunger',                            'img/historico/2024-arthasex-capa.webp',  'atrasado'),
+  (2024, 4, 'robs',             'arakinator',  'img/historico/2024-robs-avatar.webp',      'ArthasEx',         'Projekt: Passion',                         'img/historico/2024-robs-capa.webp',      'zerado'),
+  (2024, 5, 'Kamurakun',        'kamurakun',   'img/historico/2024-kamurakun-avatar.webp', 'robs',             'Inscryption',                              'img/historico/2024-kamurakun-capa.webp', 'zerado'),
+  (2024, 6, 'Unundark',         'unundark',    'img/historico/2024-unundark-avatar.webp',  'Kamurakun',        'Far Cry',                                  'img/historico/2024-unundark-capa.webp',  'nao_comecou'),
+  (2025, 1, 'Alazard',          'vampiribeck', 'img/historico/2025-alazard-avatar.webp',   '',                 'Hollow Knight: Silksong',                  'img/historico/2025-alazard-capa.webp',   'nao_comecou'),
+  (2025, 2, 'O dragão de Diex', 'bern_rezz',   'img/historico/2025-dragao-avatar.webp',    'robs',             'Judgment',                                 'img/historico/2025-dragao-capa.webp',    'nao_comecou'),
+  (2025, 3, 'ArthasEx',         'arthasex',    'img/historico/2025-arthasex-avatar.webp',  '',                 'Kingdom Come: Deliverance',                'img/historico/2025-arthasex-capa.webp',  'nao_comecou'),
+  (2025, 4, 'robs',             'arakinator',  'img/historico/2025-robs-avatar.webp',      '',                 'Forza Horizon 4: LEGO Speed Champions',    'img/historico/2025-robs-capa.webp',      'nao_comecou'),
+  (2025, 5, 'Kamurakun',        'kamurakun',   'img/historico/2025-kamurakun-avatar.webp', 'Fran_',            'Castle Crashers',                          'img/historico/2025-kamurakun-capa.webp', 'nao_comecou'),
+  (2025, 6, 'Fran_',            'frantutu',    'img/historico/2025-fran-avatar.webp',      'O dragão de Diex', 'Yakuza 0',                                 'img/historico/2025-fran-capa.webp',      'nao_comecou')
+on conflict (ano, ordem) do nothing;
+
+alter table public.ao_historico enable row level security;
+drop policy if exists "historico visivel"     on public.ao_historico;
+drop policy if exists "admin edita historico" on public.ao_historico;
+create policy "historico visivel"     on public.ao_historico for select using (true);
+create policy "admin edita historico" on public.ao_historico for update to authenticated
+  using (public.eh_admin()) with check (public.eh_admin());
+
+revoke all on public.ao_historico from anon, authenticated;
+grant select on public.ao_historico to anon, authenticated;
+grant update (escolheu, jogo, status) on public.ao_historico to authenticated;
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin
@@ -751,4 +797,5 @@ select
     where schemaname = 'public' and tablename like 'ao\_%' and rowsecurity) as tabelas_com_rls,
   (select count(*) from storage.buckets where id in ('ao-capas', 'ao-prints') and not public) as pastas_privadas,
   (select count(*) from pg_trigger where tgname = 'ao_pares_avisa') as atualizacao_ao_vivo,
-  (select count(*) from pg_policies where tablename = 'online') as regras_online;
+  (select count(*) from pg_policies where tablename = 'online') as regras_online,
+  (select count(*) from public.ao_historico) as edicoes_antigas_linhas;

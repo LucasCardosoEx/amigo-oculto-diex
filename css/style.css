@@ -1364,3 +1364,11 @@ button.print:hover { border-color: var(--ouro); }
 .res-item.espera { animation: respira 3s ease-in-out infinite; }
 @keyframes respira { 50% { box-shadow: 0 10px 30px rgba(255, 79, 109, 0.18); } }
 .res-painel .contagem { margin-top: 0; }
+
+/* Resultados: edições antigas */
+.res-user { font-size: 12px; opacity: 0.7; margin-top: -4px; }
+.res-lapis { min-height: 28px; padding: 3px 7px; font-size: 12px; background: transparent; border: 0; }
+.res-form { margin-top: 6px; background: rgba(26, 13, 18, 0.85); padding: 8px; border-radius: 10px; }
+.res-form input { color: var(--fg); }
+.res-item.hist { grid-template-columns: 1fr 215px; }
+@media (max-width: 760px) { .res-item.hist { grid-template-columns: 1fr 165px; } }

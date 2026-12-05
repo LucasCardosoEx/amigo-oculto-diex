@@ -29,7 +29,9 @@ let revelados = 0; // passo da revelação (só nesta aba)
 let colunasNovas = true;
 let edicoesReveladas = []; // [{ano, prazo, fase, encerrado_em}] das edições já reveladas
 const resultados = new Map(); // ano -> pares daquela edição
-let anoResultado = null; // edição aberta na aba Resultados // false se a atualizacao-1.sql ainda não foi rodada
+let anoResultado = null; // edição aberta na aba Resultados
+let historico = []; // edições antigas (2024, 2025…) vindas da tabela ao_historico
+let editandoHist = null; // "ano-ordem" aberto para edição pelo admin // false se a atualizacao-1.sql ainda não foi rodada
 
 // ---------------------------------------------------------------------
 //  Guardar preferências no navegador (sem quebrar se estiver bloqueado)
@@ -537,11 +539,15 @@ function carregar() {
 }
 
 async function carregarTudo() {
-  const [e, rev] = await Promise.all([
+  const [e, rev, hist] = await Promise.all([
     buscarEdicao(),
     sb.from("ao_edicoes").select("ano,prazo,fase,encerrado_em").eq("fase", "encerrado").order("ano", { ascending: false }),
+    historico.length
+      ? { data: historico }
+      : sb.from("ao_historico").select("ano,ordem,nome,usuario,avatar,escolheu,jogo,capa,status").order("ano").order("ordem"),
   ]);
   edicoesReveladas = rev.error ? [] : rev.data || [];
+  historico = hist.error ? [] : hist.data || [];
   if (e.error) {
     aviso(
       "Não deu para carregar o amigo oculto. Confira se o setup.sql foi rodado no Supabase.",
@@ -1372,7 +1378,7 @@ function renderAbas(rota) {
     abas.push(["revelacao", "Revelação"], ["progresso", "Progresso"]);
     if (session && !participo()) abas.push(["sugestoes", "Sugestões"]);
   }
-  if (edicao || edicoesReveladas.length) abas.push(["resultados", "Resultados"]);
+  if (edicao || edicoesReveladas.length || historico.length) abas.push(["resultados", "Resultados"]);
   if (abas.length < 2) return (nav.hidden = true);
   nav.hidden = false;
   abas.forEach(([r, t]) => {
@@ -2147,9 +2153,129 @@ function cartaoResultadoPar(p, ed) {
 // Edições da aba: a atual (se ainda não revelou) aparece como "em andamento"
 function edicoesDaAba() {
   const lista = [...edicoesReveladas];
+  // edições antigas (antes do site); prazo: fim do ano seguinte
+  [...new Set(historico.map((h) => h.ano))].forEach((ano) => {
+    if (!lista.some((e) => e.ano === ano)) lista.push({ ano, prazo: `${ano + 1}-12-31`, historico: true });
+  });
   if (edicao && edicao.fase !== "encerrado" && !lista.some((e) => e.ano === edicao.ano))
     lista.unshift({ ...edicao, andamento: true });
   return lista.sort((a, b) => b.ano - a.ano);
+}
+
+// ----- Edições antigas (tabela ao_historico): todos veem, só o admin edita -----
+async function salvarHist(h, campos) {
+  const antes = { ...h };
+  Object.assign(h, campos);
+  render(true);
+  const { data, error } = await sb
+    .from("ao_historico")
+    .update(campos)
+    .eq("ano", h.ano)
+    .eq("ordem", h.ordem)
+    .select("ano");
+  if (error || !data || !data.length) {
+    Object.assign(h, antes);
+    render(true);
+    toast("Não deu para salvar.", true);
+    return false;
+  }
+  toast("Salvo.");
+  return true;
+}
+
+function cartaoHistorico(h, ed) {
+  const c = el("article", "res-item hist");
+  const pes = el("div", "res-pessoa " + COR_RES[h.status]);
+  const av = el("img", "av res-av");
+  av.src = h.avatar;
+  av.alt = "";
+  av.loading = "lazy";
+  av.onerror = () => av.replaceWith(el("span", "av res-av", h.nome[0].toUpperCase()));
+  pes.append(av, el("b", "res-nick", h.nome));
+  if (h.usuario) pes.append(el("small", "res-user", h.usuario));
+  pes.append(el("span", "res-status", rotuloStatusDe(h.status, ed)));
+
+  const chave = `${h.ano}-${h.ordem}`;
+  if (souAdmin && editandoHist === chave) {
+    const f = el("form", "form-editar res-form");
+    f.noValidate = true;
+    const j = el("input");
+    j.name = "jogo";
+    j.maxLength = 120;
+    j.value = h.jogo;
+    j.setAttribute("aria-label", "Jogo");
+    const e2 = el("input");
+    e2.name = "escolheu";
+    e2.maxLength = 40;
+    e2.value = h.escolheu;
+    e2.placeholder = "Quem escolheu";
+    e2.setAttribute("aria-label", "Quem escolheu");
+    const acoes = el("div", "acoes-editar");
+    const ok = botao("Salvar", "primario");
+    ok.type = "submit";
+    acoes.append(botao("Cancelar", "ghost", () => ((editandoHist = null), render(true))), ok);
+    f.append(j, e2, acoes);
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const jogo = j.value.trim().replace(/\s+/g, " ");
+      if (!jogo) return j.focus();
+      editandoHist = null;
+      await salvarHist(h, { jogo, escolheu: e2.value.trim().replace(/\s+/g, " ") });
+    };
+    pes.append(f);
+  } else if (souAdmin) {
+    const g = el("div", "segmentado res-admin");
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", "Ajustar status de " + h.nome);
+    [
+      ["zerado", "Zerou"],
+      ["atrasado", "Depois"],
+      ["jogando", "Jogando"],
+      ["desistiu", "Desistiu"],
+      ["nao_comecou", "—"],
+    ].forEach(([k, t]) => {
+      const b = botao(t, k === h.status ? "on " + k : k, () => k !== h.status && salvarHist(h, { status: k }));
+      b.title = k === "nao_comecou" ? "Não zerou / não começou" : k === "atrasado" ? "Zerou depois do prazo" : t;
+      b.setAttribute("aria-pressed", String(k === h.status));
+      g.append(b);
+    });
+    const lapis = botao("✏️", "res-lapis", () => ((editandoHist = chave), render(true)));
+    lapis.title = "Editar jogo e quem escolheu";
+    lapis.setAttribute("aria-label", "Editar " + h.nome);
+    g.append(lapis);
+    pes.append(g);
+  }
+
+  const capa = el("div", "res-capa");
+  const box = el("div", "capa");
+  if (h.capa) {
+    const i = el("img");
+    i.src = h.capa;
+    i.alt = "Capa de " + h.jogo;
+    i.loading = "lazy";
+    i.onerror = () => i.remove();
+    box.append(i);
+  } else box.append(el("span", "capa-vazia", h.jogo.slice(0, 2)));
+  capa.append(box);
+  capa.append(el("span", "res-por", h.escolheu || "?"));
+  capa.title = h.jogo + (h.escolheu ? " · escolhido por " + h.escolheu : "");
+  c.append(pes, capa);
+  return c;
+}
+
+function painelHistorico(ed) {
+  const painel = el("section", "res-painel");
+  const g = el("div", "res-grade");
+  historico.filter((h) => h.ano === ed.ano).forEach((h) => g.append(cartaoHistorico(h, ed)));
+  painel.append(g, el("h2", "res-titulo", `Resultados Amigo Oculto DiEx ${ed.ano}`));
+  const leg = el("div", "res-legenda");
+  [["zerado", "Zerou"], ["atrasado", "Zerou depois do prazo"], ["jogando", "Jogando"], ["nao", edicaoAcabou(ed) ? "Não zerou / desistiu" : "Não começou / desistiu"]].forEach(([k, t]) => {
+    const i = el("span", "res-leg " + k);
+    i.append(el("i"), document.createTextNode(t));
+    leg.append(i);
+  });
+  painel.append(leg, el("p", "res-fase sub", "Edição de antes do site, montada a partir dos prints."));
+  return painel;
 }
 
 // Edição em andamento: só o que já é público (inscritos, fase e contagem), nada do sorteio
@@ -2211,6 +2337,10 @@ function viewResultados() {
 
   if (ed.andamento) {
     app.append(painelAndamento(ed));
+    return;
+  }
+  if (ed.historico) {
+    app.append(painelHistorico(ed));
     return;
   }
   if (!session) {
