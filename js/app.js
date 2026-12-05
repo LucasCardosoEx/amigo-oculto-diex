@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261205t";
+const VERSAO = "20261205u";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -59,14 +59,31 @@ const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
-const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.63, cancelar: 0.53 };
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.53, cancelar: 0.53 };
+
+// Para a trilha surpresa abaixando o volume aos poucos (ao sair da aba ou na revelação)
+function pararOst() {
+  const a = audios.ost;
+  if (!a || a.paused) return;
+  const passo = a.volume / 12;
+  const t = setInterval(() => {
+    if (a.volume - passo <= 0.01) {
+      clearInterval(t);
+      a.pause();
+      return;
+    }
+    a.volume -= passo;
+  }, 60);
+}
 
 function som(nome) {
+  if (nome === "tambor" || nome === "revelar" || nome === "resultado") pararOst();
   try {
     let a = audios[nome];
     if (!a) {
       a = audios[nome] = new Audio(`songs/${nome}.mp3`);
-      a.preload = "auto";
+      // a trilha (ost) é grande: só baixa quando for tocar
+      a.preload = nome === "ost" ? "none" : "auto";
     }
     a.currentTime = 0;
     a.volume = Math.min(1, VOLUME * (AJUSTE[nome] || 1));
@@ -2881,6 +2898,8 @@ window.addEventListener("hashchange", () => {
   document.addEventListener("pointerdown", () => (interagiu = true), { once: true });
   setInterval(() => {
     if (!interagiu || document.hidden || rufando) return;
+    const ost = audios.ost;
+    if (ost && !ost.paused) return; // já está tocando
     if (Math.random() < 1 / 45) som("ost");
   }, 60_000);
 
@@ -2965,6 +2984,7 @@ window.addEventListener("hashchange", () => {
   conferirAtualizacao();
   setInterval(conferirAtualizacao, 5 * 60_000);
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pararOst();
     if (document.hidden && versaoNova) atualizarAgora();
     else if (!document.hidden) conferirAtualizacao();
   });
