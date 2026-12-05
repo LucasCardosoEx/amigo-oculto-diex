@@ -678,14 +678,6 @@ input:focus, textarea:focus { border-color: var(--fita); outline: none; }
 }
 
 /* ---------- Rodapé e toast ---------- */
-.rodape {
-  margin-top: 56px;
-  padding-top: 18px;
-  border-top: 1px dashed var(--line);
-  text-align: center;
-  font-size: 14px;
-}
-.rodape p { margin: 6px auto; max-width: 640px; }
 .toast {
   position: fixed;
   left: 50%;
@@ -1389,3 +1381,68 @@ button.print:hover { border-color: var(--ouro); }
 .resumo-item.nao_comecou b { color: #6ea8ff; }
 .resumo-item.desistiu { border-top-color: var(--vermelho); }
 .resumo-item.desistiu b { color: var(--vermelho); }
+
+/* =====================================================================
+   Rodapé (mesmo padrão do DiEx Awards)
+   ===================================================================== */
+.rodape {
+  margin-top: 48px;
+  padding-top: 28px;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.rodape-cols { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 32px; }
+.rodape section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.rodape p { margin: 0; max-width: 48ch; }
+.rodape h2 { margin: 0 0 4px; color: var(--fg); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.rodape a { color: var(--fg); text-underline-offset: 3px; }
+.rodape a:hover { color: var(--ouro); }
+.rodape .marca { white-space: nowrap; }
+.rodape .marca span { color: var(--fita); }
+.rodape .marca small { font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--muted); }
+.rodape-sobre p:first-of-type { color: var(--fg); }
+.rodape .rodape-link { color: var(--ouro); font-weight: 600; text-decoration: none; margin: 0; }
+.autor { display: flex; align-items: center; gap: 8px; }
+.autor b { color: var(--fg); }
+.icone { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); }
+.icone:hover { border-color: var(--ouro); }
+.discord-tag {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+.discord-tag svg { color: var(--discord); }
+.discord-tag span { font-weight: 600; user-select: all; }
+.discord-tag button { padding: 6px 12px; font-size: 13px; min-height: 32px; }
+.rodape .outro-site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 201, 77, 0.45);
+  background: linear-gradient(135deg, rgba(255, 201, 77, 0.12), transparent 70%), var(--surface);
+  text-decoration: none;
+  margin-top: 4px;
+}
+.rodape .outro-site:hover { border-color: var(--ouro); color: var(--fg); }
+.outro-icone { font-size: 22px; }
+.outro-site span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
+.outro-site small { color: var(--muted); font-size: 12px; }
+.rodape-legal { display: flex; flex-direction: column; gap: 4px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; }
+.rodape-legal p { max-width: none; }
+@media (max-width: 860px) {
+  .rodape-cols { grid-template-columns: 1fr; gap: 24px; }
+}
+.rodape .marca { font-family: var(--display); font-weight: 800; font-size: 20px; gap: 6px; color: var(--fg); text-decoration: none; }

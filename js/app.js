@@ -1348,6 +1348,29 @@ async function baixarRelatorio(b, ed = edicao, todos = pares) {
 // ---------------------------------------------------------------------
 //  Topo e abas
 // ---------------------------------------------------------------------
+// Rodapé: ano, fase e prazo da edição atual
+function renderRodape() {
+  const ano = $("#rodape-ano"),
+    fase = $("#rodape-fase"),
+    prazo = $("#rodape-prazo");
+  if (!ano) return;
+  ano.textContent = edicao ? String(edicao.ano) : "";
+  if (!edicao) {
+    fase.hidden = prazo.hidden = true;
+    return;
+  }
+  const t = {
+    inscricao: inscricaoAberta() ? "Inscrições abertas" : "Inscrições encerradas",
+    sorteado: escolhaAberta() ? "Escolhendo os jogos" : "Aguardando a revelação",
+    encerrado: prazoPassou() ? "Edição encerrada" : "Revelado · zerando os jogos",
+  }[edicao.fase];
+  fase.textContent = t;
+  fase.className = "pill" + (edicao.fase === "encerrado" && prazoPassou() ? "" : " ok");
+  fase.hidden = false;
+  prazo.textContent = `Edição ${edicao.ano}: zerar até ${dataBR(edicao.prazo)}`;
+  prazo.hidden = false;
+}
+
 function renderConta() {
   const box = $("#conta");
   box.replaceChildren();
@@ -2625,6 +2648,7 @@ function digitando() {
 
 function render(forcar = false) {
   renderConta();
+  renderRodape();
   if (!forcar && carregou && digitando()) {
     renderPendente = true;
     return;
@@ -2702,8 +2726,20 @@ window.addEventListener("hashchange", () => {
   $("#jogo-cancelar").onclick = () => $("#janela-jogo").close();
   $("#jogo-confirmar").onclick = confirmarJogo;
   $("#form-jogo").addEventListener("submit", (e) => e.preventDefault());
-  const evRodape = botaoEvento("rodape-link");
-  if (evRodape) $(".rodape").prepend(evRodape);
+  // rodapé: link do evento e "copiar" o Discord
+  const evUrl = CFG && CFG.linkEvento;
+  if (evUrl && /^https:\/\/(discord\.gg|discord\.com)\//.test(evUrl)) {
+    $("#link-evento-rodape").href = evUrl;
+    $("#link-evento-rodape").hidden = false;
+  }
+  $("#copiar-discord").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("#nome-discord").textContent.trim());
+      toast("Nick copiado! Agora é só procurar no Discord.");
+    } catch {
+      toast("Não deu para copiar. O nick é ArthasEx.", true);
+    }
+  };
   $("#foto-fechar").onclick = () => $("#janela-foto").close();
   $("#janela-foto").addEventListener("click", (e) => e.target.id === "janela-foto" && $("#janela-foto").close());
 
