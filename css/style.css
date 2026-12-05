@@ -1191,3 +1191,60 @@ button.print:hover { border-color: var(--ouro); }
 .bloco-autor .sugestoes li .print { width: 44px; height: 30px; }
 .lista .sugestoes li.editando > form { width: 100%; }
 .tirou-tag { align-self: flex-start; margin-top: -2px; }
+
+/* =====================================================================
+   Layout 1x1 (sugestões e participantes): uma pessoa por linha.
+   Altura mínima igual para todos; o conteúdo cresce para o lado.
+   ===================================================================== */
+.grade-listas,
+.grade-participantes { grid-template-columns: 1fr; align-items: stretch; gap: 10px; }
+
+/* sugestões: esquerda = perfil + formulário, direita = sugestões */
+.grade-listas .cartao.lista {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 18px;
+  min-height: 300px;
+}
+.lado-esq { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lado-esq .form-sugestao { margin-top: auto; }
+.lado-dir { min-width: 0; align-self: start; display: grid; gap: 10px; }
+.lado-dir > .sugestoes,
+.lado-dir .bloco-autor .sugestoes { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin: 0; }
+.lado-dir .bloco-autor { margin: 0; }
+.lado-dir .vazia {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  margin: 0;
+}
+
+/* participantes: nome à esquerda, Joga em / Curte / Evita em 3 colunas */
+.grade-participantes .cartao.participante {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  min-height: 96px;
+}
+.grade-participantes .gostos {
+  margin: 0;
+  grid-template-columns: none;
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px 18px;
+}
+.grade-participantes .gostos dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.grade-participantes .participante > .hint { margin: 0; align-self: center; }
+
+@media (max-width: 760px) {
+  .grade-listas .cartao.lista,
+  .grade-participantes .cartao.participante { grid-template-columns: 1fr; min-height: 0; }
+  .grade-participantes .gostos { grid-auto-flow: row; grid-template-columns: 72px 1fr; grid-template-rows: none; }
+  .grade-participantes .gostos dt { font-size: 13px; text-transform: none; letter-spacing: 0; }
+  .lado-dir .vazia { min-height: 0; padding: 12px; }
+}
+.gostos dd.vazio { color: var(--muted); }

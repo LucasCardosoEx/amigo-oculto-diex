@@ -1397,13 +1397,17 @@ function linhaFases() {
   return ol;
 }
 
-function listaGostos(p) {
+function listaGostos(p, colunasFixas = false) {
   const dl = el("dl", "gostos");
+  const algum = p.plataformas || p.gosta || p.evita;
   [
     ["Joga em", p.plataformas],
     ["Curte", p.gosta],
     ["Evita", p.evita],
-  ].forEach(([k, v]) => v && dl.append(el("dt", null, k), el("dd", null, v)));
+  ].forEach(([k, v]) => {
+    // na lista de participantes, as 3 colunas aparecem sempre (alinhadas entre os cartões)
+    if (v || (colunasFixas && algum)) dl.append(el("dt", null, k), el("dd", v ? null : "vazio", v || "—"));
+  });
   return dl.childElementCount ? dl : el("p", "hint", "Ainda não preencheu o perfil.");
 }
 
@@ -1412,7 +1416,7 @@ function cartaoPerfil(p) {
   const topo = el("div", "participante-topo");
   topo.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
   if (p.user_id === meuId()) topo.append(el("span", "pill", "você"));
-  c.append(topo, listaGostos(p));
+  c.append(topo, listaGostos(p, true));
   return c;
 }
 
@@ -1664,7 +1668,7 @@ function viewSugestoes() {
       h.append(avatar(p.user_id, "grande"), el("h3", null, "Para " + perfil(p.user_id).nick), contador(para.length));
       sec.append(h);
       if (!para.length) {
-        sec.append(el("p", "hint", "Ninguém sugeriu nada."));
+        sec.append(el("p", "hint vazia", "Ninguém sugeriu nada."));
       } else {
         const porAutor = {};
         para.forEach((s) => (porAutor[s.autor] ||= []).push(s));
@@ -1674,7 +1678,7 @@ function viewSugestoes() {
           sec.append(bloco);
         });
       }
-      grade.append(sec);
+      grade.append(doisLados(sec));
     });
     app.append(grade);
     return;
@@ -1770,9 +1774,20 @@ function viewSugestoes() {
       sugerir(p.user_id, f);
     };
     sec.append(f);
-    grade.append(sec);
+    grade.append(doisLados(sec));
   });
   app.append(grade);
+}
+
+// Layout 1x1: perfil e formulário à esquerda, sugestões à direita
+function doisLados(sec) {
+  const esq = el("div", "lado-esq");
+  const dir = el("div", "lado-dir");
+  [...sec.children].forEach((c) =>
+    (c.matches("ul.sugestoes, .bloco-autor, .vazia") ? dir : esq).append(c),
+  );
+  sec.append(esq, dir);
+  return sec;
 }
 
 function contador(n) {
@@ -1799,7 +1814,7 @@ function miniaturas(caminhos) {
 }
 
 function listaSugestoes(lista, editavel) {
-  if (!lista.length) return el("p", "hint", "Lista vazia.");
+  if (!lista.length) return el("p", "hint vazia", "Lista vazia.");
   const ul = el("ul", "sugestoes");
   lista.forEach((s) => {
     const li = el("li");
