@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261205s";
+const VERSAO = "20261205t";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -844,18 +844,83 @@ async function adicionarPrints(para, arquivos) {
 }
 
 let editando = null; // id da sugestão aberta para edição
+let edicaoPrints = null; // { manter: [caminhos], novos: [Blob], titulo, nota } da sugestão em edição
+
+function abrirEdicaoSugestao(s) {
+  editando = s.id;
+  edicaoPrints = { manter: [...(s.prints || [])], novos: [], titulo: s.titulo, nota: s.nota || "" };
+  render(true);
+}
 
 async function salvarEdicao(id, form) {
   const titulo = form.titulo.value.trim();
   if (!titulo) return form.titulo.focus();
-  const ok = await chamar("ao_editar_sugestao", { p_id: id, p_titulo: titulo, p_nota: form.nota.value }, "Sugestão atualizada.");
-  if (!ok) return;
+  if (ocupado) return;
   const sug = sugestoes.find((x) => x.id === id);
+  const ep = edicaoPrints || { manter: [...((sug && sug.prints) || [])], novos: [] };
+  const b = form.querySelector("button[type=submit]");
+
+  // 1) envia os prints novos (se tiver)
+  const enviados = [];
+  if (ep.novos.length) {
+    b.disabled = true;
+    b.textContent = "Enviando…";
+    for (const blob of ep.novos) {
+      const ext = blob.type === "image/webp" ? "webp" : "jpg";
+      const caminho = `${edicao.ano}/${meuId()}/${crypto.randomUUID()}.${ext}`;
+      const r = await sb.storage.from(PRINTS).upload(caminho, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
+      if (r.error) {
+        console.error(r.error);
+        if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
+        b.disabled = false;
+        b.textContent = "Salvar";
+        return toast("Não deu para enviar os prints. Tente de novo.", true);
+      }
+      enviados.push(caminho);
+    }
+  }
+
+  // 2) salva texto + lista final de prints
+  const novaLista = [...ep.manter, ...enviados];
+  const ok = await chamar(
+    "ao_editar_sugestao",
+    { p_id: id, p_titulo: titulo, p_nota: form.nota.value, p_prints: novaLista },
+    "Sugestão atualizada.",
+  );
+  b.disabled = false;
+  b.textContent = "Salvar";
+  if (!ok) {
+    if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
+    return;
+  }
+  // 3) os prints que saíram ficam soltos: apaga da pasta
+  const removidos = ((sug && sug.prints) || []).filter((c) => !novaLista.includes(c));
+  if (removidos.length) sb.storage.from(PRINTS).remove(removidos);
+  enviados.forEach((c, k) => capas.set(c, { url: URL.createObjectURL(ep.novos[k]), expira: Date.now() + 3600_000 }));
   if (sug) {
     sug.titulo = titulo.replace(/\s+/g, " ");
     sug.nota = form.nota.value.trim().replace(/\s+/g, " ");
+    sug.prints = novaLista;
   }
   editando = null;
+  edicaoPrints = null;
+  render(true);
+}
+
+async function adicionarPrintsEdicao(arquivos) {
+  const ep = edicaoPrints;
+  if (!ep) return;
+  for (const f of arquivos) {
+    if (ep.manter.length + ep.novos.length >= MAX_PRINTS) {
+      toast(`No máximo ${MAX_PRINTS} prints por sugestão.`, true);
+      break;
+    }
+    try {
+      ep.novos.push(await prepararPrint(f));
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
   render(true);
 }
 
@@ -1905,16 +1970,17 @@ function listaSugestoes(lista, editavel) {
       li.classList.add("editando");
       const f = el("form", "form-editar");
       f.noValidate = true;
+      const ep = edicaoPrints || (edicaoPrints = { manter: [...(s.prints || [])], novos: [], titulo: s.titulo, nota: s.nota || "" });
       const t = el("input");
       t.name = "titulo";
       t.maxLength = 120;
-      t.value = s.titulo;
+      t.value = ep.titulo;
       t.setAttribute("aria-label", "Nome do jogo");
       const n = el("textarea");
       n.name = "nota";
       n.maxLength = 300;
       n.rows = 3;
-      n.value = s.nota || "";
+      n.value = ep.nota;
       n.placeholder = "Comentário, trailer do jogo, etc. (opcional)";
       n.setAttribute("aria-label", "Comentário");
       const acoes = el("div", "acoes-editar");
@@ -1923,11 +1989,56 @@ function listaSugestoes(lista, editavel) {
       acoes.append(
         botaoCancelar(() => {
           editando = null;
+          edicaoPrints = null;
           render(true);
         }),
         ok,
       );
-      f.append(t, n, acoes);
+      // guarda o que foi digitado (a tela redesenha ao mexer nos prints)
+      f.oninput = () => ((ep.titulo = t.value), (ep.nota = n.value));
+      // prints: os atuais (com × para tirar), os novos e o botão de adicionar
+      const linha = el("div", "prints-linha");
+      ep.manter.forEach((c, k) => {
+        const x = capas.get(c);
+        const pr = el("span", "print pendente");
+        if (x) {
+          const im = el("img");
+          im.src = x.url;
+          im.alt = "";
+          pr.append(im);
+        }
+        const tirar = botao("×", "tirar-print", () => {
+          ep.manter.splice(k, 1);
+          render(true);
+        });
+        tirar.setAttribute("aria-label", "Tirar este print");
+        pr.append(tirar);
+        linha.append(pr);
+      });
+      ep.novos.forEach((blob, k) => {
+        const pr = el("span", "print pendente novo");
+        const im = el("img");
+        im.src = URL.createObjectURL(blob);
+        im.alt = "";
+        const tirar = botao("×", "tirar-print", () => {
+          ep.novos.splice(k, 1);
+          render(true);
+        });
+        tirar.setAttribute("aria-label", "Tirar este print");
+        pr.append(im, tirar);
+        linha.append(pr);
+      });
+      if (ep.manter.length + ep.novos.length < MAX_PRINTS) {
+        const lbl = el("label", "botao-print");
+        const arq = el("input");
+        arq.type = "file";
+        arq.accept = "image/png,image/jpeg,image/webp";
+        arq.multiple = true;
+        arq.onchange = () => adicionarPrintsEdicao([...arq.files]);
+        lbl.append(el("span", null, ep.manter.length + ep.novos.length ? "+ Prints" : "📷 Prints (opcional)"), arq);
+        linha.append(lbl);
+      }
+      f.append(t, n, linha, acoes);
       f.onsubmit = (e) => {
         e.preventDefault();
         salvarEdicao(s.id, f);
@@ -1943,10 +2054,7 @@ function listaSugestoes(lista, editavel) {
     if (s.nota) t.append(el("span", "hint", s.nota));
     li.append(t);
     if (editavel) {
-      const lapis = botao("✏️", "icone-x icone-lapis", () => {
-        editando = s.id;
-        render(true);
-      });
+      const lapis = botao("✏️", "icone-x icone-lapis", () => abrirEdicaoSugestao(s));
       lapis.setAttribute("aria-label", "Editar " + s.titulo);
       lapis.title = "Editar";
       const x = botao("×", "icone-x", () => apagarSugestao(s.id));

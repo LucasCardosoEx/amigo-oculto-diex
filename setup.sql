@@ -322,22 +322,43 @@ begin
 end;
 $$;
 
--- Editar nome e comentário de uma sugestão SUA (antes de encerrar). Os prints ficam como estão.
-create or replace function public.ao_editar_sugestao(p_id bigint, p_titulo text, p_nota text)
+-- Editar uma sugestão SUA (antes de encerrar): nome, comentário e, se mandar p_prints, os prints.
+-- p_prints = null mantém os prints como estão; uma lista substitui (até 6, todos da sua pasta).
+drop function if exists public.ao_editar_sugestao(bigint, text, text);
+create or replace function public.ao_editar_sugestao(
+  p_id bigint, p_titulo text, p_nota text, p_prints text[] default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare
   eu       uuid := auth.uid();
   v_titulo text := public.ao_limpo(p_titulo);
   v_nota   text := coalesce(public.ao_limpo(p_nota), '');
+  v_ano    int;
+  pr       text;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  select s.ano into v_ano from public.ao_sugestoes s
+   where s.id = p_id and s.autor = eu and public.ao_fase(s.ano) in ('inscricao', 'sorteado');
+  if v_ano is null then raise exception 'Não deu para editar essa sugestão.'; end if;
   if v_titulo is null or char_length(v_titulo) > 120 then
     raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
   end if;
   if char_length(v_nota) > 300 then raise exception 'Comentário grande demais.'; end if;
-  update public.ao_sugestoes s set titulo = v_titulo, nota = v_nota
-   where s.id = p_id and s.autor = eu and public.ao_fase(s.ano) in ('inscricao', 'sorteado');
-  if not found then raise exception 'Não deu para editar essa sugestão.'; end if;
+  if p_prints is not null then
+    if cardinality(p_prints) > 6 then raise exception 'No máximo 6 prints por sugestão.'; end if;
+    if cardinality(p_prints) <> (select count(distinct x) from unnest(p_prints) x) then
+      raise exception 'Print repetido.';
+    end if;
+    foreach pr in array p_prints loop
+      if pr !~ ('^' || v_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg)$')
+         or not exists (select 1 from storage.objects where bucket_id = 'ao-prints' and name = pr)
+         or exists (select 1 from public.ao_sugestoes where id <> p_id and pr = any(prints)) then
+        raise exception 'Print inválido. Envie de novo.';
+      end if;
+    end loop;
+  end if;
+  update public.ao_sugestoes
+     set titulo = v_titulo, nota = v_nota, prints = coalesce(p_prints, prints)
+   where id = p_id;
 end;
 $$;
 
@@ -504,7 +525,7 @@ revoke execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
-  public.ao_editar_sugestao(bigint, text, text),
+  public.ao_editar_sugestao(bigint, text, text, text[]),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
@@ -516,7 +537,7 @@ grant execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
-  public.ao_editar_sugestao(bigint, text, text),
+  public.ao_editar_sugestao(bigint, text, text, text[]),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),

@@ -1500,3 +1500,7 @@ button.print:hover { border-color: var(--ouro); }
   .botao-awards { width: 38px; padding: 0; }
   .aw-txt { display: none; }
 }
+.form-editar .prints-linha { margin: 2px 0; }
+.print.pendente.novo { outline: 2px solid var(--ouro); outline-offset: -2px; }
+.sugestoes li .form-editar .prints-linha { display: flex; }
+.form-editar .print { width: 84px; height: 56px; }
