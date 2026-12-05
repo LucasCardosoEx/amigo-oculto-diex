@@ -6,6 +6,8 @@
 "use strict";
 
 const CFG = window.AO_CONFIG;
+// Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
+const VERSAO = "20261205q";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -2637,6 +2639,37 @@ function desenharOnline(box, lista) {
 }
 
 // ---------------------------------------------------------------------
+//  Versão nova publicada? (para ninguém precisar dar Ctrl+F5)
+//  Lê o versao.json sem cache. Se mudou: com a aba em segundo plano,
+//  recarrega sozinho; com a pessoa usando, mostra um aviso com botão.
+// ---------------------------------------------------------------------
+let versaoNova = null;
+async function conferirAtualizacao() {
+  if (versaoNova) return;
+  try {
+    const r = await fetch(`versao.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const { versao } = await r.json();
+    if (!versao || versao === VERSAO) return;
+    versaoNova = String(versao).replace(/[^0-9a-z]/gi, "");
+    if (document.hidden) return atualizarAgora();
+    mostrarAvisoVersao();
+  } catch {}
+}
+function atualizarAgora() {
+  // o ?v= novo faz o navegador buscar a página nova, sem usar a guardada
+  location.replace(`${location.pathname}?v=${versaoNova}${location.hash}`);
+}
+function mostrarAvisoVersao() {
+  if ($("#aviso-versao")) return;
+  const a = el("div", "aviso-versao");
+  a.id = "aviso-versao";
+  a.setAttribute("role", "status");
+  a.append(el("span", null, "✨ Saiu uma versão nova do site."), botao("Atualizar", "primario", atualizarAgora));
+  document.body.append(a);
+}
+
+// ---------------------------------------------------------------------
 //  Render
 // ---------------------------------------------------------------------
 const VIEWS = {
@@ -2797,6 +2830,14 @@ window.addEventListener("hashchange", () => {
     .on("postgres_changes", { event: "*", schema: "public", table: "ao_edicoes" }, agendarRecarga)
     .on("postgres_changes", { event: "*", schema: "public", table: "ao_participantes" }, agendarRecarga)
     .subscribe();
+
+  // versão nova do site: confere agora, a cada 5 min e ao voltar para a aba
+  conferirAtualizacao();
+  setInterval(conferirAtualizacao, 5 * 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && versaoNova) atualizarAgora();
+    else if (!document.hidden) conferirAtualizacao();
+  });
 
   // 2) conferência leve a cada 20 s (só com a aba visível)
   setInterval(conferirVersao, 20_000);

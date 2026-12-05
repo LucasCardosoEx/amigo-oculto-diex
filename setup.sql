@@ -779,6 +779,13 @@ grant select on public.ao_historico to anon, authenticated;
 grant update (escolheu, jogo, status) on public.ao_historico to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 6e) Endurecimento: funções internas só para quem está logado
+-- ---------------------------------------------------------------------
+revoke execute on function public.ao_fase(int), public.ao_participa(int, uuid) from public, anon;
+grant execute on function public.ao_fase(int), public.ao_participa(int, uuid) to authenticated;
+revoke execute on function public.preencher_perfil_do_discord() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin

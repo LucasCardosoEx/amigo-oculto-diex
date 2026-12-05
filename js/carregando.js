@@ -6,6 +6,16 @@
 // =====================================================================
 (function () {
   "use strict";
+  // Segurança: o site não roda dentro de moldura (iframe) de outro site,
+  // para ninguém montar uma página falsa por cima e enganar cliques.
+  if (window.top !== window.self) {
+    try {
+      window.top.location = window.location.href;
+    } catch (e) {
+      document.documentElement.innerHTML = "";
+    }
+    return;
+  }
   var IMAGENS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) {
     return "img/carregando/" + n + ".webp";
   });

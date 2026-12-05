@@ -1469,3 +1469,25 @@ button.print:hover { border-color: var(--ouro); }
   .aw-txt { display: none; }
 }
 .cancelar-insc { margin-left: auto; }
+
+/* Aviso de versão nova */
+.aviso-versao {
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 8px 8px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--ouro);
+  background: var(--surface-2);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  font-weight: 600;
+  animation: aparece 0.3s ease-out;
+}
+.aviso-versao button { min-height: 36px; padding: 6px 14px; }
+.aviso-versao { left: 12px; right: 12px; transform: none; margin: 0 auto; width: fit-content; z-index: 110; }
