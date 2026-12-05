@@ -52,7 +52,7 @@ const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
-const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 0.88, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3 };
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3 };
 
 function som(nome) {
   try {
@@ -1958,7 +1958,7 @@ function viewProgresso() {
   acoes.append(bRel);
   app.append(acoes);
 
-  const ordem = { zerado: 0, jogando: 1, nao_comecou: 2, desistiu: 3 };
+  const ordem = { zerado: 0, jogando: 1.17, nao_comecou: 2, desistiu: 3 };
   const outros = com.filter((p) => p !== meu).sort((a, b) => ordem[a.status] - ordem[b.status]);
   if (outros.length) {
     const sec = el("section", "secao");
