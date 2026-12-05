@@ -1689,7 +1689,7 @@ function viewSugestoes() {
     n.value = rasc.nota || "";
     n.maxLength = 300;
     f.oninput = () => rascunhos.set(p.user_id, { titulo: t.value, nota: n.value });
-    n.placeholder = "Comentário (opcional)";
+    n.placeholder = "Comentário, trailer do jogo, etc. (opcional)";
     n.setAttribute("aria-label", "Comentário");
     const b = botao("Adicionar", "primario");
     b.type = "submit";
