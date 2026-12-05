@@ -100,6 +100,12 @@ function el(tag, classe, texto) {
   return e;
 }
 
+// Botões que já tocam um som próprio não tocam o "confirmar" do clique
+function semSom(e) {
+  e.dataset.semSom = "";
+  return e;
+}
+
 function botao(texto, classe, acao) {
   const b = el("button", classe, texto);
   b.type = "button";
@@ -1483,6 +1489,7 @@ function formInscricao() {
   });
   const acoes = el("div", "acoes");
   const ok = botao(meu ? "Salvar perfil" : "Participar", "primario");
+  if (!meu) semSom(ok); // entrar já toca o "confirmar"
   ok.type = "submit";
   acoes.append(ok);
   if (meu) acoes.append(botao("Sair da edição", "ghost perigo", sair));
@@ -1510,7 +1517,7 @@ function cartaoSorteio() {
       el("div", "caixa-presente", "🎁"),
       el("h2", null, "Seu amigo oculto chegou"),
       el("p", "hint", "Abra quando ninguém estiver olhando a sua tela 👀"),
-      botao("Abrir o presente", "primario grande", abrirPresente),
+      semSom(botao("Abrir o presente", "primario grande", abrirPresente)),
     );
     return c;
   }
@@ -1861,7 +1868,7 @@ function viewRevelacao() {
         revelados = total;
         render(true);
       }),
-      botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo),
+      semSom(botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo)),
     );
   } else {
     acoes.append(
@@ -2163,6 +2170,15 @@ window.addEventListener("hashchange", () => {
 //  Início
 // ---------------------------------------------------------------------
 (async function iniciar() {
+  // "confirmar" na maioria dos cliques. Ficam de fora: botões com som próprio
+  // (marcados com data-sem-som), o seletor de status e o ícone (easter egg).
+  document.addEventListener("click", (e) => {
+    const alvo = e.target.closest && e.target.closest("button, a[href], label.botao-print");
+    if (!alvo || alvo.disabled) return;
+    if (alvo.closest("[data-sem-som], .segmentado, .marca")) return;
+    som("confirmar");
+  });
+
   $("#jogo-nome").addEventListener("input", validarEscolha);
   $("#jogo-ciente").addEventListener("change", validarEscolha);
   $("#jogo-capa").addEventListener("change", quandoEscolherArquivo);
