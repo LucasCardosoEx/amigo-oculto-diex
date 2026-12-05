@@ -2324,7 +2324,8 @@ function viewResultados() {
 
   if (eds.length > 1 || ed.andamento) {
     const anos = el("div", "res-anos");
-    eds.forEach((e) => {
+    // botões do mais antigo para o mais novo (a edição aberta por padrão continua sendo a mais nova)
+    [...eds].reverse().forEach((e) => {
       const b = botao(e.andamento ? `${e.ano} · em andamento` : String(e.ano), e.ano === anoResultado ? "ativa" : "", () => {
         anoResultado = e.ano;
         render(true);
