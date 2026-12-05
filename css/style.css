@@ -1468,3 +1468,4 @@ button.print:hover { border-color: var(--ouro); }
   .botao-awards { width: 38px; padding: 0; justify-content: center; }
   .aw-txt { display: none; }
 }
+.cancelar-insc { margin-left: auto; }

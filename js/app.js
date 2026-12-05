@@ -1577,7 +1577,7 @@ function formInscricao() {
   if (!meu) semSom(ok); // entrar já toca o "confirmar"
   ok.type = "submit";
   acoes.append(ok);
-  if (meu) acoes.append(botao("Cancelar inscrição", "ghost perigo", sair));
+  if (meu) acoes.append(botao("Cancelar inscrição", "ghost perigo cancelar-insc", sair));
   f.append(acoes);
   f.onsubmit = (e) => {
     e.preventDefault();
