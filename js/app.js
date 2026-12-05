@@ -1645,7 +1645,7 @@ function viewSugestoes() {
       const para = sugestoes.filter((s) => s.para === p.user_id);
       const sec = el("section", "cartao lista");
       const h = el("div", "participante-topo");
-      h.append(avatar(p.user_id, "grande"), el("h3", null, "Para " + perfil(p.user_id).nick));
+      h.append(avatar(p.user_id, "grande"), el("h3", null, "Para " + perfil(p.user_id).nick), contador(para.length));
       sec.append(h);
       if (!para.length) {
         sec.append(el("p", "hint", "Ninguém sugeriu nada."));
@@ -1692,6 +1692,7 @@ function viewSugestoes() {
     const h = el("div", "participante-topo");
     h.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
     if (abriu && meu.tirou === p.user_id) h.append(el("span", "pill ok", "quem você tirou"));
+    h.append(contador(sugestoes.filter((x) => x.autor === meuId() && x.para === p.user_id).length));
     sec.append(h);
     const dica = [p.plataformas, p.gosta].filter(Boolean).join(" · ");
     if (dica) sec.append(el("p", "hint", dica));
@@ -1758,6 +1759,10 @@ function viewSugestoes() {
   app.append(grade);
 }
 
+function contador(n) {
+  return el("span", "contador", n ? `${n} sugest${n === 1 ? "ão" : "ões"}` : "");
+}
+
 function miniaturas(caminhos) {
   const box = el("div", "prints");
   caminhos.forEach((c, k) => {
@@ -1783,9 +1788,9 @@ function listaSugestoes(lista, editavel) {
   lista.forEach((s) => {
     const li = el("li");
     const t = el("div");
+    if (s.prints && s.prints.length) t.append(miniaturas(s.prints));
     t.append(el("b", null, s.titulo));
     if (s.nota) t.append(el("span", "hint", s.nota));
-    if (s.prints && s.prints.length) t.append(miniaturas(s.prints));
     li.append(t);
     if (editavel) {
       const x = botao("×", "icone-x", () => apagarSugestao(s.id));

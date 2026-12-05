@@ -1108,3 +1108,28 @@ button.print:hover { border-color: var(--ouro); }
 .online-item b { font-size: 13px; }
 .online-item small, .online-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .online-item small { color: var(--muted); font-size: 12px; }
+
+/* ---------- Sugestões: grade 3x com mini-cartões em 2 colunas ---------- */
+.grade-listas { align-items: start; }
+.contador { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lista .sugestoes,
+.bloco-autor .sugestoes { grid-template-columns: 1fr 1fr; gap: 6px; }
+.lista .sugestoes li,
+.bloco-autor .sugestoes li {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 9px;
+  min-width: 0;
+}
+.lista .sugestoes li > div,
+.bloco-autor .sugestoes li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lista .sugestoes li .prints,
+.bloco-autor .sugestoes li .prints { margin: 0 0 6px; gap: 4px; }
+.lista .sugestoes li .print,
+.bloco-autor .sugestoes li .print { width: 46px; height: 32px; }
+.lista .sugestoes b { font-size: 13px; line-height: 1.25; padding-right: 22px; }
+.lista .sugestoes .hint, .bloco-autor .sugestoes .hint { font-size: 12px; overflow-wrap: anywhere; }
+.lista .sugestoes .icone-x { position: absolute; top: 4px; right: 4px; width: 24px; min-height: 24px; font-size: 15px; }
+.lista .participante-topo { flex-wrap: wrap; row-gap: 6px; }
+.lista .participante-topo h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
