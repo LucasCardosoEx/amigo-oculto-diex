@@ -1061,3 +1061,8 @@ button.print:hover { border-color: var(--ouro); }
   color: var(--ouro);
 }
 .vazia-escolha.fechada { font-size: 48px; border-color: var(--muted); color: var(--muted); }
+
+/* ---------- Link do evento ---------- */
+.evento-box { margin: -8px 0 18px; }
+.botao-link.evento { background: var(--discord); border-color: var(--discord); color: #fff; }
+.botao-link.evento:hover { background: #6b77f5; border-color: #6b77f5; }

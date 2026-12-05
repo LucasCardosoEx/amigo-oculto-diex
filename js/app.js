@@ -1352,6 +1352,17 @@ function cabecalho(titulo, sub) {
   return h;
 }
 
+// Botão do evento no Discord (só aceita link https do Discord)
+function botaoEvento(classe = "botao-link evento") {
+  const url = CFG && CFG.linkEvento;
+  if (!url || !/^https:\/\/(discord\.gg|discord\.com)\//.test(url)) return null;
+  const a = el("a", classe, "📅 Evento no Discord");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
 function linhaFases() {
   const ol = el("ol", "fases");
   const atual = FASES.findIndex(([f]) => f === edicao.fase);
@@ -1397,6 +1408,12 @@ function viewInicio() {
   }
 
   app.append(cabecalho("Amigo Oculto de Jogos", subtituloInicio()), linhaFases(), cronograma());
+  const ev = botaoEvento();
+  if (ev) {
+    const box = el("div", "acoes centro evento-box");
+    box.append(ev);
+    app.append(box);
+  }
 
   if (!session) {
     const c = el("section", "cartao centro");
@@ -2150,6 +2167,8 @@ window.addEventListener("hashchange", () => {
   $("#jogo-cancelar").onclick = () => $("#janela-jogo").close();
   $("#jogo-confirmar").onclick = confirmarJogo;
   $("#form-jogo").addEventListener("submit", (e) => e.preventDefault());
+  const evRodape = botaoEvento("rodape-link");
+  if (evRodape) $(".rodape").prepend(evRodape);
   $("#foto-fechar").onclick = () => $("#janela-foto").close();
   $("#janela-foto").addEventListener("click", (e) => e.target.id === "janela-foto" && $("#janela-foto").close());
 
