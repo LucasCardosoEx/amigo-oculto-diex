@@ -2142,6 +2142,7 @@ window.addEventListener("hashchange", () => {
   session = data.session;
   // perfil, admin e dados ao mesmo tempo (mais rápido que um depois do outro)
   await Promise.all([session ? salvarPerfil() : null, verificarAdmin(), carregar()]);
+  render(true); // redesenha com a resposta do "é admin?", que pode chegar depois dos dados
 
   sb.auth.onAuthStateChange(async (_evento, s) => {
     const mudou = (s && s.user.id) !== meuId();
@@ -2149,7 +2150,8 @@ window.addEventListener("hashchange", () => {
     if (!mudou) return;
     capas.clear();
     await Promise.all([s ? salvarPerfil() : null, verificarAdmin()]);
-    carregar();
+    await carregar();
+    render(true);
   });
 
   // 1) tempo real: mudou a edição (fase, alguém escolheu, status) ou alguém entrou/saiu
