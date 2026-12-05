@@ -645,6 +645,44 @@ update public.ao_edicoes e
    set escolheram = (select count(*) from public.ao_pares p where p.ano = e.ano and p.jogo is not null);
 
 -- ---------------------------------------------------------------------
+-- 6c) Quem está online (igual ao Awards)
+--   Cada pessoa logada avisa a cada 30 s em qual página está.
+--   Só o admin LÊ a lista; cada pessoa só grava a própria linha.
+-- ---------------------------------------------------------------------
+create table if not exists public.online (
+  user_id  uuid primary key references auth.users(id) on delete cascade,
+  pagina   text not null default '',
+  visto_em timestamptz not null default now()
+);
+
+-- o horário é sempre o do banco (ninguém finge estar online) e a página tem tamanho limitado
+create or replace function public.online_carimbo()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  new.visto_em := now();
+  new.pagina := left(coalesce(new.pagina, ''), 80);
+  return new;
+end;
+$$;
+drop trigger if exists online_carimbo on public.online;
+create trigger online_carimbo before insert or update on public.online
+  for each row execute function public.online_carimbo();
+
+alter table public.online enable row level security;
+drop policy if exists "admin ve online"      on public.online;
+drop policy if exists "ve a propria linha"   on public.online;
+drop policy if exists "avisa que esta on"    on public.online;
+drop policy if exists "atualiza que esta on" on public.online;
+create policy "admin ve online"      on public.online for select to authenticated using (public.eh_admin());
+create policy "ve a propria linha"   on public.online for select to authenticated using (auth.uid() = user_id);
+create policy "avisa que esta on"    on public.online for insert to authenticated with check (auth.uid() = user_id);
+create policy "atualiza que esta on" on public.online for update to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+revoke all on public.online from anon, authenticated;
+grant select, insert, update on public.online to authenticated;
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin
@@ -662,4 +700,5 @@ select
   (select count(*) from pg_tables
     where schemaname = 'public' and tablename like 'ao\_%' and rowsecurity) as tabelas_com_rls,
   (select count(*) from storage.buckets where id in ('ao-capas', 'ao-prints') and not public) as pastas_privadas,
-  (select count(*) from pg_trigger where tgname = 'ao_pares_avisa') as atualizacao_ao_vivo;
+  (select count(*) from pg_trigger where tgname = 'ao_pares_avisa') as atualizacao_ao_vivo,
+  (select count(*) from pg_policies where tablename = 'online') as regras_online;

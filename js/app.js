@@ -2044,7 +2044,9 @@ function viewAdmin() {
   // cabeçalho curto: as ações ficam logo no topo
   const h = el("div", "admin-topo");
   h.append(el("h1", null, "Painel do admin"), el("p", "hint", "Mesmo aqui, o banco não mostra quem tirou quem nem os jogos."));
-  app.append(h);
+  const onlineBox = el("div", "online-box");
+  app.append(h, onlineBox);
+  acompanharOnline(onlineBox);
 
   if (!colunasNovas)
     app.append(
@@ -2121,6 +2123,83 @@ function viewAdmin() {
 }
 
 // ---------------------------------------------------------------------
+//  Quem está online (tabela "online", só o admin lê) — igual ao Awards
+// ---------------------------------------------------------------------
+const ONLINE_INTERVALO = 30_000; // cada pessoa avisa a cada 30 s
+const ONLINE_JANELA = 75_000; // some da lista 75 s depois do último aviso
+const NOMES_PAGINA = { "": "Início", sugestoes: "Sugestões", revelacao: "Revelação", progresso: "Progresso", admin: "Admin" };
+let paginaAtual = "Início";
+let onlineDesligado = false; // tabela ainda não existe: para de tentar
+let timerOnline;
+
+async function avisarOnline() {
+  clearTimeout(timerOnline);
+  if (!sb || !session || onlineDesligado) return;
+  if (!document.hidden) {
+    const { error } = await sb
+      .from("online")
+      .upsert({ user_id: meuId(), pagina: paginaAtual }, { onConflict: "user_id" });
+    if (error && /online|relation|schema cache/i.test(error.message || "")) {
+      onlineDesligado = true;
+      return;
+    }
+  }
+  timerOnline = setTimeout(avisarOnline, ONLINE_INTERVALO);
+}
+
+// Na tela de Admin: atualiza a lista a cada 10 s enquanto ela estiver aberta
+function acompanharOnline(box) {
+  const tick = async () => {
+    if (!box.isConnected) return;
+    const desde = new Date(Date.now() - ONLINE_JANELA).toISOString();
+    const { data, error } = await sb
+      .from("online")
+      .select("user_id,pagina,visto_em")
+      .gte("visto_em", desde)
+      .order("visto_em", { ascending: false });
+    const lista = error ? null : data || [];
+    // busca nick e foto de quem ainda não está guardado
+    const faltam = (lista || []).map((r) => r.user_id).filter((id) => !perfis[id]);
+    if (faltam.length) {
+      const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
+      (r.data || []).forEach((x) => (perfis[x.id] = x));
+    }
+    if (!box.isConnected) return;
+    desenharOnline(box, lista);
+    setTimeout(tick, 10_000);
+  };
+  desenharOnline(box, []);
+  setTimeout(tick, 0);
+}
+
+function desenharOnline(box, lista) {
+  box.replaceChildren();
+  const cab = el("div", "online-cab");
+  cab.append(el("span", "online-ponto"), el("b", null, "Online agora"), el("span", "hint", lista ? String(lista.length) : "—"));
+  box.append(cab);
+  if (!lista) {
+    box.append(el("span", "hint", "Rode o setup.sql de novo no Supabase para ver quem está no site."));
+    return;
+  }
+  if (!lista.length) {
+    box.append(el("span", "hint", "Ninguém logado no site agora."));
+    return;
+  }
+  const fila = el("div", "online-lista");
+  for (const r of lista) {
+    const item = el("div", "online-item");
+    const av = avatar(r.user_id);
+    av.classList.add("on");
+    const tx = el("div");
+    tx.append(el("b", null, perfil(r.user_id).nick), el("small", null, r.pagina || ""));
+    item.append(av, tx);
+    item.title = `${perfil(r.user_id).nick} · ${r.pagina}`;
+    fila.append(item);
+  }
+  box.append(fila);
+}
+
+// ---------------------------------------------------------------------
 //  Render
 // ---------------------------------------------------------------------
 const VIEWS = {
@@ -2147,6 +2226,10 @@ function render(forcar = false) {
   renderPendente = false;
   const rota = VIEWS[rotaAtual()] ? rotaAtual() : "";
   renderAbas(rota);
+  if (NOMES_PAGINA[rota] !== paginaAtual) {
+    paginaAtual = NOMES_PAGINA[rota];
+    avisarOnline();
+  }
   const app = $("#app");
   const y = window.scrollY; // mantém a posição ao redesenhar
   app.replaceChildren();
@@ -2244,6 +2327,8 @@ window.addEventListener("hashchange", () => {
   // perfil, admin e dados ao mesmo tempo (mais rápido que um depois do outro)
   await Promise.all([session ? salvarPerfil() : null, verificarAdmin(), carregar()]);
   render(true); // redesenha com a resposta do "é admin?", que pode chegar depois dos dados
+  avisarOnline();
+  document.addEventListener("visibilitychange", () => !document.hidden && avisarOnline());
 
   sb.auth.onAuthStateChange(async (_evento, s) => {
     const mudou = (s && s.user.id) !== meuId();
@@ -2253,6 +2338,7 @@ window.addEventListener("hashchange", () => {
     await Promise.all([s ? salvarPerfil() : null, verificarAdmin()]);
     await carregar();
     render(true);
+    avisarOnline();
   });
 
   // 1) tempo real: mudou a edição (fase, alguém escolheu, status) ou alguém entrou/saiu
