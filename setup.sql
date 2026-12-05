@@ -247,6 +247,15 @@ end;
 $$;
 
 -- Status do jogo que VOCÊ recebeu (depois de encerrar)
+-- Edição "passada": o prazo para zerar acabou (horário de Brasília) ou já existe uma edição mais nova.
+-- Nela, o status fica travado para os participantes; só o admin ajusta.
+create or replace function public.ao_edicao_passada(p_ano int) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select (now() at time zone 'America/Sao_Paulo')::date > prazo
+                     from public.ao_edicoes where ano = p_ano), false)
+      or exists (select 1 from public.ao_edicoes where ano > p_ano);
+$$;
+
 create or replace function public.ao_mudar_status(p_ano int, p_status text)
 returns void language plpgsql security definer set search_path = public as $$
 declare eu uuid := auth.uid(); n int;
@@ -255,6 +264,9 @@ begin
   if p_status not in ('nao_comecou', 'jogando', 'zerado', 'desistiu') then raise exception 'Status inválido.'; end if;
   if public.ao_fase(p_ano) is distinct from 'encerrado' then
     raise exception 'O status só abre depois da revelação.';
+  end if;
+  if public.ao_edicao_passada(p_ano) then
+    raise exception 'Essa edição já terminou. Só o admin ajusta o status agora.';
   end if;
   update public.ao_pares set status = p_status, status_em = now()
    where ano = p_ano and tirou = eu and jogo is not null;
@@ -454,6 +466,21 @@ begin
 end;
 $$;
 
+-- Admin ajusta o status de quem recebeu o jogo (qualquer edição já encerrada)
+create or replace function public.ao_admin_status(p_ano int, p_recebeu uuid, p_status text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  if p_status not in ('nao_comecou', 'jogando', 'zerado', 'desistiu', 'atrasado') then raise exception 'Status inválido.'; end if;
+  if public.ao_fase(p_ano) is distinct from 'encerrado' then
+    raise exception 'Só dá para ajustar edições já reveladas.';
+  end if;
+  update public.ao_pares set status = p_status, status_em = now()
+   where ano = p_ano and tirou = p_recebeu and jogo is not null;
+  if not found then raise exception 'Essa pessoa não tem jogo nessa edição.'; end if;
+end;
+$$;
+
 -- Cronograma: datas de inscrição, sorteio e escolha + prazo para zerar.
 -- Data vazia (null) = sem prazo. As de inscrição e escolha valem no banco:
 -- passou do horário, ninguém entra nem escolhe mais. A do sorteio é só aviso.
@@ -482,7 +509,8 @@ revoke execute on function
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
   public.ao_definir_datas(int, timestamptz, timestamptz, timestamptz, date),
-  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int)
+  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int),
+  public.ao_edicao_passada(int), public.ao_admin_status(int, uuid, text)
   from public, anon;
 grant execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
@@ -493,7 +521,8 @@ grant execute on function
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
   public.ao_definir_datas(int, timestamptz, timestamptz, timestamptz, date),
-  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int)
+  public.ao_inscricao_aberta(int), public.ao_escolha_aberta(int),
+  public.ao_edicao_passada(int), public.ao_admin_status(int, uuid, text)
   to authenticated;
 
 -- ---------------------------------------------------------------------
@@ -638,7 +667,7 @@ create policy "ao prints apaga" on storage.objects for delete to authenticated
 -- ---------------------------------------------------------------------
 alter table public.ao_pares drop constraint if exists ao_pares_status_check;
 alter table public.ao_pares add constraint ao_pares_status_check
-  check (status in ('nao_comecou', 'jogando', 'zerado', 'desistiu'));
+  check (status in ('nao_comecou', 'jogando', 'zerado', 'desistiu', 'atrasado'));
 
 alter table public.ao_edicoes add column if not exists escolheram int not null default 0;
 alter table public.ao_edicoes add column if not exists versao bigint not null default 0;

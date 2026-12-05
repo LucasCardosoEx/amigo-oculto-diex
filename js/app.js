@@ -26,7 +26,10 @@ let carregou = false;
 let ocupado = false;
 const capas = new Map(); // caminho -> { url, expira }
 let revelados = 0; // passo da revelação (só nesta aba)
-let colunasNovas = true; // false se a atualizacao-1.sql ainda não foi rodada
+let colunasNovas = true;
+let edicoesReveladas = []; // [{ano, prazo, fase, encerrado_em}] das edições já reveladas
+const resultados = new Map(); // ano -> pares daquela edição
+let anoResultado = null; // edição aberta na aba Resultados // false se a atualizacao-1.sql ainda não foi rodada
 
 // ---------------------------------------------------------------------
 //  Guardar preferências no navegador (sem quebrar se estiver bloqueado)
@@ -304,10 +307,17 @@ const STATUS = {
 
 // Como o status aparece para os outros (no quadro e no relatório)
 function rotuloStatus(s) {
+  return rotuloStatusDe(s, edicao);
+}
+function edicaoAcabou(ed) {
+  return !!ed && Date.now() > new Date(ed.prazo + "T23:59:59-03:00").getTime();
+}
+function rotuloStatusDe(s, ed) {
   if (s === "zerado") return "Zerou";
+  if (s === "atrasado") return "Zerou depois do prazo";
   if (s === "jogando") return "Jogando";
   if (s === "desistiu") return "Desistiu";
-  return prazoPassou() ? "Não zerou" : "Não começou";
+  return edicaoAcabou(ed) ? "Não zerou" : "Não começou";
 }
 
 const FASES = [
@@ -527,7 +537,11 @@ function carregar() {
 }
 
 async function carregarTudo() {
-  const e = await buscarEdicao();
+  const [e, rev] = await Promise.all([
+    buscarEdicao(),
+    sb.from("ao_edicoes").select("ano,prazo,fase,encerrado_em").eq("fase", "encerrado").order("ano", { ascending: false }),
+  ]);
+  edicoesReveladas = rev.error ? [] : rev.data || [];
   if (e.error) {
     aviso(
       "Não deu para carregar o amigo oculto. Confira se o setup.sql foi rodado no Supabase.",
@@ -600,6 +614,7 @@ async function carregarTudo() {
   const mudouFase = edicao && novaEdicao && edicao.fase !== novaEdicao.fase;
   const antesEscolheram = contagem ? contagem.escolheram : null;
   edicao = novaEdicao;
+  if (edicao) resultados.delete(edicao.ano);
   participantes = np;
   pares = npr;
   sugestoes = nsg;
@@ -1050,6 +1065,7 @@ async function encerrar() {
 // ---------------------------------------------------------------------
 const COR_STATUS = {
   zerado: "#3ddc84",
+  atrasado: "#6ea8ff",
   jogando: "#ffd23f",
   nao_comecou: "#ff5a5a",
   desistiu: "#ff5a5a",
@@ -1079,15 +1095,15 @@ function cortarTexto(ctx, texto, largura) {
   return t + "…";
 }
 
-async function gerarRelatorio(comAvatares = true) {
+async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
   await Promise.all([
     document.fonts.load('800 48px "Bricolage Grotesque"'),
     document.fonts.load('600 20px "Inter"'),
     document.fonts.load('700 26px "Inter"'),
   ]).catch(() => {});
-  await carregarCapas(pares.map((p) => p.capa));
+  await carregarCapas(todos.map((p) => p.capa));
 
-  const lista = [...pares].sort((a, b) => a.ordem - b.ordem);
+  const lista = [...todos].sort((a, b) => a.ordem - b.ordem);
   const COLS = lista.length > 1 ? 2 : 1;
   const CW = 330, // cartão da pessoa
     VW = 165, // capa
@@ -1201,7 +1217,7 @@ async function gerarRelatorio(comAvatares = true) {
     ctx.fillText(cortarTexto(ctx, perfil(p.tirou).nick, CW - 44), x + 24, y + 160);
 
     // etiqueta de status
-    const rot = p.jogo ? rotuloStatus(p.status) : "Sem jogo";
+    const rot = p.jogo ? rotuloStatusDe(p.status, ed) : "Sem jogo";
     ctx.font = '700 17px "Inter", sans-serif';
     const tw = ctx.measureText(rot).width;
     retanguloArredondado(ctx, x + 24, y + 176, tw + 24, 28, 14);
@@ -1241,6 +1257,7 @@ async function gerarRelatorio(comAvatares = true) {
   const legenda = [
     ["#3ddc84", "Zerou"],
     ["#ffd23f", "Jogando"],
+    ["#6ea8ff", "Zerou depois do prazo"],
     ["#ff5a5a", "Não zerou / desistiu"],
   ];
   ctx.font = '600 18px "Inter", sans-serif';
@@ -1257,7 +1274,7 @@ async function gerarRelatorio(comAvatares = true) {
   });
 
   // título
-  const titulo = `Resultados Amigo Oculto DiEx ${edicao.ano}`;
+  const titulo = `Resultados Amigo Oculto DiEx ${ed.ano}`;
   let tam = 56;
   ctx.font = `800 ${tam}px "Bricolage Grotesque", sans-serif`;
   while (ctx.measureText(titulo).width > W - PAD * 2 && tam > 28) {
@@ -1274,7 +1291,7 @@ async function gerarRelatorio(comAvatares = true) {
   ctx.font = '600 15px "Inter", sans-serif';
   ctx.fillStyle = "#b8a3bc";
   const hoje = new Date().toLocaleDateString("pt-BR");
-  ctx.fillText(`Prazo: ${dataBR(edicao.prazo)} · gerado em ${hoje}`, W / 2, H - 16);
+  ctx.fillText(`Prazo: ${dataBR(ed.prazo)} · gerado em ${hoje}`, W / 2, H - 16);
 
   return new Promise((ok, erro) => {
     try {
@@ -1285,16 +1302,16 @@ async function gerarRelatorio(comAvatares = true) {
   });
 }
 
-async function baixarRelatorio(b) {
+async function baixarRelatorio(b, ed = edicao, todos = pares) {
   b.disabled = true;
   b.textContent = "Gerando…";
   let blob;
   try {
-    blob = await gerarRelatorio(true);
+    blob = await gerarRelatorio(true, ed, todos);
   } catch {
     // se alguma foto do Discord bloquear o desenho, gera sem as fotos
     try {
-      blob = await gerarRelatorio(false);
+      blob = await gerarRelatorio(false, ed, todos);
       toast("Gerei sem as fotos do Discord (o Discord bloqueou o acesso).", true);
     } catch (e) {
       console.error(e);
@@ -1307,7 +1324,7 @@ async function baixarRelatorio(b) {
   const url = URL.createObjectURL(blob);
   const a = el("a");
   a.href = url;
-  a.download = `amigo-oculto-diex-${edicao.ano}.png`;
+  a.download = `amigo-oculto-diex-${ed.ano}.png`;
   document.body.append(a);
   a.click();
   a.remove();
@@ -1355,6 +1372,7 @@ function renderAbas(rota) {
     abas.push(["revelacao", "Revelação"], ["progresso", "Progresso"]);
     if (session && !participo()) abas.push(["sugestoes", "Sugestões"]);
   }
+  if (session && edicoesReveladas.length) abas.push(["resultados", "Resultados"]);
   if (abas.length < 2) return (nav.hidden = true);
   nav.hidden = false;
   abas.forEach(([r, t]) => {
@@ -1622,7 +1640,9 @@ function cartaoResultado() {
       el("p", "eyebrow", "Seu desafio"),
       el("h3", "jogo-nome", recebido.jogo),
       el("p", "hint", `Escolhido por ${perfil(recebido.quem).nick}`),
-      seletorStatus(recebido.status),
+      edicaoAcabou(edicao)
+        ? el("span", "pill " + recebido.status, rotuloStatus(recebido.status))
+        : seletorStatus(recebido.status),
     );
     box.append(t);
     c.append(box);
@@ -1981,7 +2001,7 @@ function cartaoProgresso(p, meu) {
   if (meu) t.append(el("p", "eyebrow", "Seu desafio"));
   else t.append(pessoa(p.tirou));
   t.append(el("h3", "jogo-nome", p.jogo), el("p", "hint", "escolhido por " + perfil(p.quem).nick));
-  if (meu) t.append(seletorStatus(p.status));
+  if (meu && !edicaoAcabou(edicao)) t.append(seletorStatus(p.status));
   else t.append(el("span", "pill " + p.status, rotuloStatus(p.status)));
   const selos = el("div", "selos");
   if (p.status === "zerado" && p === primeiroAZerar()) selos.append(el("span", "selo ouro", "🥇 Primeiro a zerar"));
@@ -2046,7 +2066,7 @@ function viewProgresso() {
   acoes.append(bRel);
   app.append(acoes);
 
-  const ordem = { zerado: 0, jogando: 1.17, nao_comecou: 2, desistiu: 3 };
+  const ordem = { zerado: 0, atrasado: 1, jogando: 2, nao_comecou: 3, desistiu: 4 };
   const outros = com.filter((p) => p !== meu).sort((a, b) => ordem[a.status] - ordem[b.status]);
   if (outros.length) {
     const sec = el("section", "secao");
@@ -2056,6 +2076,126 @@ function viewProgresso() {
     sec.append(g);
     app.append(sec);
   }
+}
+
+// ----- Resultados (todas as edições já reveladas) -----
+const COR_RES = { zerado: "zerado", atrasado: "atrasado", jogando: "jogando", desistiu: "nao", nao_comecou: "nao" };
+
+async function carregarResultado(ano) {
+  if (resultados.has(ano)) return;
+  resultados.set(ano, null); // carregando
+  const { data, error } = await sb
+    .from("ao_pares")
+    .select("quem,tirou,ordem,jogo,capa,status,status_em")
+    .eq("ano", ano)
+    .order("ordem");
+  const lista = error ? [] : data || [];
+  const faltam = [...new Set(lista.flatMap((x) => [x.quem, x.tirou]))].filter((id) => !perfis[id]);
+  if (faltam.length) {
+    const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
+    (r.data || []).forEach((x) => (perfis[x.id] = x));
+  }
+  await carregarCapas(lista.map((x) => x.capa));
+  resultados.set(ano, lista);
+  if (rotaAtual() === "resultados") render(true);
+}
+
+async function statusAdmin(ed, par, status) {
+  if (par.status === status) return;
+  const antes = par.status;
+  par.status = status;
+  render(true);
+  const ok = await chamar("ao_admin_status", { p_ano: ed.ano, p_recebeu: par.tirou, p_status: status }, "Status ajustado.");
+  if (!ok) {
+    par.status = antes;
+    render(true);
+  }
+}
+
+function cartaoResultadoPar(p, ed) {
+  const st = p.jogo ? p.status : "nao_comecou";
+  const c = el("article", "res-item");
+  const pes = el("div", "res-pessoa " + COR_RES[st]);
+  pes.append(avatar(p.tirou, "res-av"), el("b", "res-nick", perfil(p.tirou).nick));
+  pes.append(el("span", "res-status", p.jogo ? rotuloStatusDe(st, ed) : "Sem jogo"));
+  if (souAdmin && p.jogo) {
+    const g = el("div", "segmentado res-admin");
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", "Ajustar status de " + perfil(p.tirou).nick);
+    [
+      ["zerado", "Zerou"],
+      ["atrasado", "Depois"],
+      ["jogando", "Jogando"],
+      ["desistiu", "Desistiu"],
+      ["nao_comecou", "—"],
+    ].forEach(([k, t]) => {
+      const b = botao(t, k === st ? "on " + k : k, () => statusAdmin(ed, p, k));
+      b.title = k === "nao_comecou" ? "Não zerou / não começou" : k === "atrasado" ? "Zerou depois do prazo" : t;
+      b.setAttribute("aria-pressed", String(k === st));
+      g.append(b);
+    });
+    pes.append(g);
+  }
+  const capa = el("div", "res-capa");
+  capa.append(imgCapa(p.capa, p.jogo || "Sem jogo"));
+  if (p.jogo) capa.append(el("span", "res-por", perfil(p.quem).nick));
+  capa.title = p.jogo || "Sem jogo";
+  c.append(pes, capa);
+  return c;
+}
+
+function viewResultados() {
+  const app = $("#app");
+  if (!session || !edicoesReveladas.length) {
+    app.append(cabecalho("Resultados", "Os resultados aparecem aqui depois que cada edição é revelada."));
+    return;
+  }
+  if (!edicoesReveladas.some((e) => e.ano === anoResultado)) anoResultado = edicoesReveladas[0].ano;
+  const ed = edicoesReveladas.find((e) => e.ano === anoResultado);
+
+  const h = el("section", "hero");
+  h.append(el("h1", null, "Resultados"), el("p", "sub", souAdmin
+    ? "Edições já reveladas. Como admin, você ajusta o status de cada um."
+    : "Edições já reveladas e como cada um terminou."));
+  app.append(h);
+
+  if (edicoesReveladas.length > 1) {
+    const anos = el("div", "res-anos");
+    edicoesReveladas.forEach((e) => {
+      const b = botao(String(e.ano), e.ano === anoResultado ? "ativa" : "", () => {
+        anoResultado = e.ano;
+        render(true);
+      });
+      b.setAttribute("aria-pressed", String(e.ano === anoResultado));
+      anos.append(b);
+    });
+    app.append(anos);
+  }
+
+  const lista = resultados.get(ed.ano);
+  if (lista === undefined) carregarResultado(ed.ano);
+  if (!lista) {
+    app.append(el("p", "hint carregando", "Carregando…"));
+    return;
+  }
+
+  const painel = el("section", "res-painel");
+  const g = el("div", "res-grade");
+  [...lista].sort((a, b) => a.ordem - b.ordem).forEach((p) => g.append(cartaoResultadoPar(p, ed)));
+  painel.append(g, el("h2", "res-titulo", `Resultados Amigo Oculto DiEx ${ed.ano}`));
+  const leg = el("div", "res-legenda");
+  [["zerado", "Zerou"], ["atrasado", "Zerou depois do prazo"], ["jogando", "Jogando"], ["nao", edicaoAcabou(ed) ? "Não zerou / desistiu" : "Não começou / desistiu"]].forEach(([k, t]) => {
+    const i = el("span", "res-leg " + k);
+    i.append(el("i"), document.createTextNode(t));
+    leg.append(i);
+  });
+  painel.append(leg);
+  app.append(painel);
+
+  const acoes = el("div", "acoes centro");
+  const b = botao("Baixar como imagem", "primario", () => baixarRelatorio(b, ed, lista));
+  acoes.append(b);
+  app.append(acoes);
 }
 
 // ----- Admin -----
@@ -2207,7 +2347,7 @@ function viewAdmin() {
 // ---------------------------------------------------------------------
 const ONLINE_INTERVALO = 30_000; // cada pessoa avisa a cada 30 s
 const ONLINE_JANELA = 75_000; // some da lista 75 s depois do último aviso
-const NOMES_PAGINA = { "": "Início", sugestoes: "Sugestões", revelacao: "Revelação", progresso: "Progresso", admin: "Admin" };
+const NOMES_PAGINA = { "": "Início", sugestoes: "Sugestões", revelacao: "Revelação", progresso: "Progresso", resultados: "Resultados", admin: "Admin" };
 let paginaAtual = "Início";
 let onlineDesligado = false; // tabela ainda não existe: para de tentar
 let timerOnline;
@@ -2287,6 +2427,7 @@ const VIEWS = {
   sugestoes: viewSugestoes,
   revelacao: viewRevelacao,
   progresso: viewProgresso,
+  resultados: viewResultados,
   admin: viewAdmin,
 };
 
