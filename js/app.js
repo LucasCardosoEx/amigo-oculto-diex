@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261205r";
+const VERSAO = "20261205s";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -55,11 +55,11 @@ function gravarLocal(chave, valor) {
 //  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
 // ---------------------------------------------------------------------
 // Sons só em momentos marcantes (sem som de clique)
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost"];
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost", "cancelar"];
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
-const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.63 };
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.63, cancelar: 0.53 };
 
 function som(nome) {
   try {
@@ -113,6 +113,16 @@ function semSom(e) {
   return e;
 }
 
+// Botão "Cancelar" de formulário: toca o som de cancelar (e não o de confirmar)
+function botaoCancelar(acao) {
+  return semSom(
+    botao("Cancelar", "ghost", () => {
+      som("cancelar");
+      acao();
+    }),
+  );
+}
+
 function botao(texto, classe, acao) {
   const b = el("button", classe, texto);
   b.type = "button";
@@ -157,7 +167,10 @@ function pergunta(titulo, texto, { ok = "Confirmar", perigo = false, icone = "�
       if (d.open) d.close();
       resolve(v);
     };
-    sim.onclick = () => fim(true);
+    sim.onclick = () => {
+      d.dataset.confirmado = "1"; // fechou confirmando: sem som de cancelar
+      fim(true);
+    };
     $("#pergunta-nao").onclick = () => fim(false);
     d.onclose = () => fim(false); // Esc
     d.showModal();
@@ -991,6 +1004,7 @@ async function confirmarJogo() {
   validarEscolha();
   if (ok) {
     som("confirmar");
+    $("#janela-jogo").dataset.confirmado = "1";
     $("#janela-jogo").close();
     carregar();
   }
@@ -1907,7 +1921,7 @@ function listaSugestoes(lista, editavel) {
       const ok = botao("Salvar", "primario");
       ok.type = "submit";
       acoes.append(
-        botao("Cancelar", "ghost", () => {
+        botaoCancelar(() => {
           editando = null;
           render(true);
         }),
@@ -2256,7 +2270,7 @@ function cartaoHistorico(h, ed) {
     const acoes = el("div", "acoes-editar");
     const ok = botao("Salvar", "primario");
     ok.type = "submit";
-    acoes.append(botao("Cancelar", "ghost", () => ((editandoHist = null), render(true))), ok);
+    acoes.append(botaoCancelar(() => ((editandoHist = null), render(true))), ok);
     f.append(j, e2, acoes);
     f.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -2766,6 +2780,14 @@ window.addEventListener("hashchange", () => {
   $("#jogo-ciente").addEventListener("change", validarEscolha);
   $("#jogo-capa").addEventListener("change", quandoEscolherArquivo);
   $("#jogo-cancelar").onclick = () => $("#janela-jogo").close();
+  // Toda janela que fecha sem confirmar (Cancelar, ×, Esc, clique fora) toca o som de cancelar
+  ["#janela-pergunta", "#janela-jogo", "#janela-foto"].forEach((id) =>
+    $(id).addEventListener("close", (e) => {
+      const d = e.currentTarget;
+      if (d.dataset.confirmado) delete d.dataset.confirmado;
+      else som("cancelar");
+    }),
+  );
   $("#jogo-confirmar").onclick = confirmarJogo;
   $("#form-jogo").addEventListener("submit", (e) => e.preventDefault());
   // rodapé: link do evento e "copiar" o Discord
