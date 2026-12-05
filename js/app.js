@@ -1067,15 +1067,28 @@ async function encerrar() {
 
 // ---------------------------------------------------------------------
 //  Relatório (imagem PNG no estilo das edições passadas)
-//  verde = zerou · amarelo = jogando · vermelho = não zerou ou desistiu
+//  verde = zerou · roxo = zerou depois do prazo · amarelo = jogando
+//  azul = ainda não começou (dentro do prazo) · vermelho = não zerou ou desistiu
 // ---------------------------------------------------------------------
-const COR_STATUS = {
+const CORES = {
   zerado: "#3ddc84",
-  atrasado: "#6ea8ff",
+  atrasado: "#b48cff",
   jogando: "#ffd23f",
-  nao_comecou: "#ff5a5a",
-  desistiu: "#ff5a5a",
+  pendente: "#6ea8ff",
+  nao: "#ff5a5a",
 };
+// Cor de cada status: "não começou" fica azul enquanto o prazo corre e vermelho depois
+function corDoStatus(status, ed) {
+  if (status === "nao_comecou") return edicaoAcabou(ed) ? "nao" : "pendente";
+  if (status === "desistiu") return "nao";
+  return status;
+}
+function legendaDe(ed) {
+  const l = [["zerado", "Zerou"], ["atrasado", "Zerou depois do prazo"], ["jogando", "Jogando"]];
+  if (!edicaoAcabou(ed)) l.push(["pendente", "Não começou"], ["nao", "Desistiu"]);
+  else l.push(["nao", "Não zerou / desistiu"]);
+  return l;
+}
 
 function carregarImagem(url) {
   return new Promise((ok) => {
@@ -1169,7 +1182,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
       lin = Math.floor(i / COLS);
     const x = PAD + col * (CW + VW + GAP);
     const y = PAD + lin * (CH + GAP);
-    const cor = p.jogo ? COR_STATUS[p.status] : "#ff5a5a";
+    const cor = p.jogo ? CORES[corDoStatus(p.status, ed)] : CORES.nao;
     const escuro = "#1a0d12";
 
     // sombra do bloco
@@ -1260,12 +1273,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
 
   // legenda
   const legY = H - RODAPE + 40;
-  const legenda = [
-    ["#3ddc84", "Zerou"],
-    ["#ffd23f", "Jogando"],
-    ["#6ea8ff", "Zerou depois do prazo"],
-    ["#ff5a5a", "Não zerou / desistiu"],
-  ];
+  const legenda = legendaDe(ed).map(([k, t]) => [CORES[k], t]);
   ctx.font = '600 18px "Inter", sans-serif';
   const larguras = legenda.map(([, t]) => ctx.measureText(t).width + 44);
   let lx = (W - larguras.reduce((a, b) => a + b, 0)) / 2;
@@ -2059,7 +2067,9 @@ function viewProgresso() {
   [
     ["zerado", n("zerado"), "zeraram"],
     ["jogando", n("jogando"), "jogando"],
-    ["nao_comecou", n("nao_comecou", "desistiu"), prazoPassou() ? "não zeraram" : "não começaram / desistiram"],
+    ...(prazoPassou()
+      ? [["desistiu", n("nao_comecou", "desistiu"), "não zeraram"]]
+      : [["nao_comecou", n("nao_comecou"), "não começaram"], ["desistiu", n("desistiu"), "desistiram"]]),
   ].forEach(([k, v, t]) => {
     const b = el("div", "resumo-item " + k);
     b.append(el("b", null, String(v)), el("span", null, t));
@@ -2085,7 +2095,6 @@ function viewProgresso() {
 }
 
 // ----- Resultados (todas as edições já reveladas) -----
-const COR_RES = { zerado: "zerado", atrasado: "atrasado", jogando: "jogando", desistiu: "nao", nao_comecou: "nao" };
 
 async function carregarResultado(ano) {
   if (resultados.has(ano)) return;
@@ -2121,7 +2130,7 @@ async function statusAdmin(ed, par, status) {
 function cartaoResultadoPar(p, ed) {
   const st = p.jogo ? p.status : "nao_comecou";
   const c = el("article", "res-item");
-  const pes = el("div", "res-pessoa " + COR_RES[st]);
+  const pes = el("div", "res-pessoa " + corDoStatus(st, ed));
   pes.append(avatar(p.tirou, "res-av"), el("b", "res-nick", perfil(p.tirou).nick));
   pes.append(el("span", "res-status", p.jogo ? rotuloStatusDe(st, ed) : "Sem jogo"));
   if (souAdmin && p.jogo) {
@@ -2185,7 +2194,7 @@ async function salvarHist(h, campos) {
 
 function cartaoHistorico(h, ed) {
   const c = el("article", "res-item hist");
-  const pes = el("div", "res-pessoa " + COR_RES[h.status]);
+  const pes = el("div", "res-pessoa " + corDoStatus(h.status, ed));
   const av = el("img", "av res-av");
   av.src = h.avatar;
   av.alt = "";
@@ -2269,7 +2278,7 @@ function painelHistorico(ed) {
   historico.filter((h) => h.ano === ed.ano).forEach((h) => g.append(cartaoHistorico(h, ed)));
   painel.append(g, el("h2", "res-titulo", `Resultados Amigo Oculto DiEx ${ed.ano}`));
   const leg = el("div", "res-legenda");
-  [["zerado", "Zerou"], ["atrasado", "Zerou depois do prazo"], ["jogando", "Jogando"], ["nao", edicaoAcabou(ed) ? "Não zerou / desistiu" : "Não começou / desistiu"]].forEach(([k, t]) => {
+  legendaDe(ed).forEach(([k, t]) => {
     const i = el("span", "res-leg " + k);
     i.append(el("i"), document.createTextNode(t));
     leg.append(i);
@@ -2360,7 +2369,7 @@ function viewResultados() {
   [...lista].sort((a, b) => a.ordem - b.ordem).forEach((p) => g.append(cartaoResultadoPar(p, ed)));
   painel.append(g, el("h2", "res-titulo", `Resultados Amigo Oculto DiEx ${ed.ano}`));
   const leg = el("div", "res-legenda");
-  [["zerado", "Zerou"], ["atrasado", "Zerou depois do prazo"], ["jogando", "Jogando"], ["nao", edicaoAcabou(ed) ? "Não zerou / desistiu" : "Não começou / desistiu"]].forEach(([k, t]) => {
+  legendaDe(ed).forEach(([k, t]) => {
     const i = el("span", "res-leg " + k);
     i.append(el("i"), document.createTextNode(t));
     leg.append(i);

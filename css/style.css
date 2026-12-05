@@ -1372,3 +1372,20 @@ button.print:hover { border-color: var(--ouro); }
 .res-form input { color: var(--fg); }
 .res-item.hist { grid-template-columns: 1fr 215px; }
 @media (max-width: 760px) { .res-item.hist { grid-template-columns: 1fr 165px; } }
+
+/* Cores de status: azul = não começou (no prazo), roxo = zerou depois do prazo */
+.res-pessoa.atrasado { --cor: #b48cff; }
+.res-pessoa.pendente { --cor: #6ea8ff; }
+.res-leg.atrasado i { background: #b48cff; }
+.res-leg.pendente i { background: #6ea8ff; }
+.res-admin button.on.atrasado { background: #b48cff; color: #1a0b2e; }
+.res-admin button.on.nao_comecou { background: #6ea8ff; color: #07152b; }
+.pill.atrasado { background: #b48cff; border-color: #b48cff; color: #1a0b2e; }
+.pill.nao_comecou { border-color: rgba(110, 168, 255, 0.6); color: #6ea8ff; }
+.quadro-item.nao_comecou { border-left-color: #6ea8ff; }
+.quadro-item.atrasado { border-left-color: #b48cff; }
+.segmentado button.on.nao_comecou { background: #6ea8ff; color: #07152b; }
+.resumo-item.nao_comecou { border-top-color: #6ea8ff; }
+.resumo-item.nao_comecou b { color: #6ea8ff; }
+.resumo-item.desistiu { border-top-color: var(--vermelho); }
+.resumo-item.desistiu b { color: var(--vermelho); }
