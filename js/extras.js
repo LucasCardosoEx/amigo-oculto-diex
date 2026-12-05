@@ -40,6 +40,9 @@
   document.addEventListener("keydown", (e) => {
     const alvo = e.target;
     if (alvo && /^(INPUT|TEXTAREA)$/.test(alvo.tagName)) return;
+    // o Firefox abre a busca rápida ao digitar letras fora de um campo:
+    // segura só as teclas usadas aqui para ela não roubar a sequência
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[hl3ba]$/i.test(e.key || "")) e.preventDefault();
     buffer = (buffer + (e.key || "").toLowerCase()).slice(-12);
     if (buffer.endsWith("hl3")) lambda();
     konami(e.key);
