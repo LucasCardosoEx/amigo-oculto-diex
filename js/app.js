@@ -807,6 +807,22 @@ async function adicionarPrints(para, arquivos) {
   render(true);
 }
 
+let editando = null; // id da sugestão aberta para edição
+
+async function salvarEdicao(id, form) {
+  const titulo = form.titulo.value.trim();
+  if (!titulo) return form.titulo.focus();
+  const ok = await chamar("ao_editar_sugestao", { p_id: id, p_titulo: titulo, p_nota: form.nota.value }, "Sugestão atualizada.");
+  if (!ok) return;
+  const sug = sugestoes.find((x) => x.id === id);
+  if (sug) {
+    sug.titulo = titulo.replace(/\s+/g, " ");
+    sug.nota = form.nota.value.trim().replace(/\s+/g, " ");
+  }
+  editando = null;
+  render(true);
+}
+
 async function apagarSugestao(id) {
   const sug = sugestoes.find((s) => s.id === id);
   if (await chamar("ao_apagar_sugestao", { p_id: id }, null)) {
@@ -1787,15 +1803,59 @@ function listaSugestoes(lista, editavel) {
   const ul = el("ul", "sugestoes");
   lista.forEach((s) => {
     const li = el("li");
+    if (editavel && editando === s.id) {
+      // modo edição: o mini-cartão vira um formulário
+      li.classList.add("editando");
+      const f = el("form", "form-editar");
+      f.noValidate = true;
+      const t = el("input");
+      t.name = "titulo";
+      t.maxLength = 120;
+      t.value = s.titulo;
+      t.setAttribute("aria-label", "Nome do jogo");
+      const n = el("textarea");
+      n.name = "nota";
+      n.maxLength = 300;
+      n.rows = 3;
+      n.value = s.nota || "";
+      n.placeholder = "Comentário, trailer do jogo, etc. (opcional)";
+      n.setAttribute("aria-label", "Comentário");
+      const acoes = el("div", "acoes-editar");
+      const ok = botao("Salvar", "primario");
+      ok.type = "submit";
+      acoes.append(
+        botao("Cancelar", "ghost", () => {
+          editando = null;
+          render(true);
+        }),
+        ok,
+      );
+      f.append(t, n, acoes);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        salvarEdicao(s.id, f);
+      };
+      li.append(f);
+      ul.append(li);
+      setTimeout(() => t.isConnected && document.activeElement !== n && t.focus(), 0);
+      return;
+    }
     const t = el("div");
     if (s.prints && s.prints.length) t.append(miniaturas(s.prints));
     t.append(el("b", null, s.titulo));
     if (s.nota) t.append(el("span", "hint", s.nota));
     li.append(t);
     if (editavel) {
+      const lapis = botao("✏️", "icone-x icone-lapis", () => {
+        editando = s.id;
+        render(true);
+      });
+      lapis.setAttribute("aria-label", "Editar " + s.titulo);
+      lapis.title = "Editar";
       const x = botao("×", "icone-x", () => apagarSugestao(s.id));
       x.setAttribute("aria-label", "Remover " + s.titulo);
-      li.append(x);
+      x.title = "Remover";
+      li.append(lapis, x);
     }
     ul.append(li);
   });

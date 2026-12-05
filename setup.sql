@@ -310,6 +310,25 @@ begin
 end;
 $$;
 
+-- Editar nome e comentário de uma sugestão SUA (antes de encerrar). Os prints ficam como estão.
+create or replace function public.ao_editar_sugestao(p_id bigint, p_titulo text, p_nota text)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  eu       uuid := auth.uid();
+  v_titulo text := public.ao_limpo(p_titulo);
+  v_nota   text := coalesce(public.ao_limpo(p_nota), '');
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  if v_titulo is null or char_length(v_titulo) > 120 then
+    raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
+  end if;
+  if char_length(v_nota) > 300 then raise exception 'Comentário grande demais.'; end if;
+  update public.ao_sugestoes s set titulo = v_titulo, nota = v_nota
+   where s.id = p_id and s.autor = eu and public.ao_fase(s.ano) in ('inscricao', 'sorteado');
+  if not found then raise exception 'Não deu para editar essa sugestão.'; end if;
+end;
+$$;
+
 create or replace function public.ao_apagar_sugestao(p_id bigint)
 returns void language plpgsql security definer set search_path = public as $$
 declare eu uuid := auth.uid();
@@ -458,6 +477,7 @@ revoke execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
+  public.ao_editar_sugestao(bigint, text, text),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),
@@ -468,6 +488,7 @@ grant execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
   public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
+  public.ao_editar_sugestao(bigint, text, text),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
   public.ao_remover_participante(int, uuid), public.ao_sortear(int),
   public.ao_desfazer_sorteio(int), public.ao_encerrar(int, boolean),

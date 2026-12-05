@@ -1139,3 +1139,13 @@ button.print:hover { border-color: var(--ouro); }
 @media (max-width: 700px) {
   .grade-listas { grid-template-columns: 1fr; }
 }
+
+/* ---------- Editar sugestão ---------- */
+.lista .sugestoes .icone-lapis { right: 32px; font-size: 12px; }
+.lista .sugestoes b { padding-right: 52px; }
+.sugestoes li.editando { grid-column: 1 / -1; border-left-color: var(--ouro); }
+.form-editar { display: grid; gap: 6px; }
+.form-editar input, .form-editar textarea { padding: 8px 10px; font-size: 13px; }
+.acoes-editar { display: flex; justify-content: flex-end; gap: 6px; }
+.acoes-editar button { min-height: 34px; padding: 6px 14px; font-size: 13px; }
+.sugestoes li .acoes-editar { display: flex; }
