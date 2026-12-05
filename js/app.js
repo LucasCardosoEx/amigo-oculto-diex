@@ -51,8 +51,8 @@ function gravarLocal(chave, valor) {
 const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3"];
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
-// alguns sons soam mais altos que outros: aqui ficam mais baixos
-const AJUSTE = { hl3: 0.45, desistiu: 0.8, tambor: 2.2, primeiro: 0.85 };
+// multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 0.88, primeiro: 0.69, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3 };
 
 function som(nome) {
   try {
