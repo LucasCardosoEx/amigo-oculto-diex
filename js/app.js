@@ -240,21 +240,53 @@ function escolhaAberta() {
   return edicao && edicao.fase === "sorteado" && !passou(edicao.escolha_ate);
 }
 
-// Cronograma: só aparecem as datas definidas (igual ao prazo do Awards)
+// Cronograma: só aparecem as datas definidas (igual ao prazo do Awards).
+// Depois que passa, o item muda de texto e fica marcado como encerrado.
 function cronograma() {
-  const itens = [
-    ["Inscrições até", edicao.inscricao_ate && textoData(edicao.inscricao_ate), edicao.fase === "inscricao"],
-    ["Sorteio", edicao.sorteio_em && textoData(edicao.sorteio_em), edicao.fase === "inscricao"],
-    ["Escolha do jogo até", edicao.escolha_ate && textoData(edicao.escolha_ate), edicao.fase === "sorteado"],
-    ["Zerar até", dataBR(edicao.prazo), edicao.fase === "encerrado"],
-  ].filter(([, v]) => v);
+  const f = edicao.fase;
+  const itens = [];
+  if (edicao.inscricao_ate) {
+    const fechou = f !== "inscricao" || passou(edicao.inscricao_ate);
+    itens.push([fechou ? "Inscrições encerradas" : "Inscrições até", textoData(edicao.inscricao_ate), fechou ? "passou" : "agora"]);
+  }
+  if (edicao.sorteio_em || edicao.sorteado_em) {
+    const feito = f !== "inscricao";
+    if (feito) itens.push(["Sorteio realizado", textoData(edicao.sorteado_em || edicao.sorteio_em), "passou"]);
+    else itens.push(["Sorteio", textoData(edicao.sorteio_em), passou(edicao.inscricao_ate) ? "agora" : ""]);
+  }
+  if (edicao.escolha_ate) {
+    const fechou = f === "encerrado" || passou(edicao.escolha_ate);
+    itens.push([fechou ? "Escolha encerrada" : "Escolha do jogo até", textoData(edicao.escolha_ate), fechou ? "passou" : f === "sorteado" ? "agora" : ""]);
+  }
+  const fimPrazo = prazoPassou();
+  itens.push([fimPrazo ? "Prazo encerrado" : "Zerar até", dataBR(edicao.prazo), fimPrazo ? "passou" : f === "encerrado" ? "agora" : ""]);
+
   const ul = el("ul", "cronograma");
-  itens.forEach(([rot, v, agora]) => {
-    const li = el("li", agora ? "agora" : "");
-    li.append(el("span", null, rot), el("b", null, v));
+  itens.forEach(([rot, v, estado]) => {
+    const li = el("li", estado);
+    li.append(el("span", null, (estado === "passou" ? "✓ " : "") + rot), el("b", null, v));
     ul.append(li);
   });
   return ul;
+}
+
+// Texto do topo do Início, conforme a fase e os prazos
+function subtituloInicio() {
+  const prazo = dataBR(edicao.prazo);
+  if (edicao.fase === "inscricao") {
+    if (!inscricaoAberta())
+      return `As inscrições encerraram em ${textoData(edicao.inscricao_ate)}. ` +
+        (edicao.sorteio_em ? `O sorteio está marcado para ${textoData(edicao.sorteio_em)}.` : "O sorteio sai em breve!");
+    return `Inscrições abertas. Depois do sorteio, cada um escolhe um jogo para quem tirou, e o desafio é zerar até ${prazo}.`;
+  }
+  if (edicao.fase === "sorteado") {
+    if (!escolhaAberta())
+      return `O prazo para escolher o jogo encerrou em ${textoData(edicao.escolha_ate)}. Agora é esperar a revelação!`;
+    return `O sorteio já saiu. Escolha o jogo de quem você tirou: tudo fica em segredo até a revelação. Prazo para zerar: ${prazo}.`;
+  }
+  return prazoPassou()
+    ? `O prazo para zerar acabou em ${prazo}. Confira no Progresso como cada um terminou.`
+    : `O resultado saiu! Agora é zerar o seu jogo até ${prazo}.`;
 }
 
 const STATUS = {
@@ -646,6 +678,8 @@ async function conferirVersao() {
     );
   if (cruzou) {
     som("fase"); // inscrição ou escolha acabou de fechar pelo horário
+    const fechouInscricao = edicao.fase === "inscricao" && passou(edicao.inscricao_ate);
+    toast(fechouInscricao ? "As inscrições encerraram! 🔒" : "O prazo para escolher o jogo acabou! 🔒");
     return carregar();
   }
   if (v !== ultimaVersao || velho || (r.data && edicao && r.data.ano !== edicao.ano))
@@ -1362,13 +1396,7 @@ function viewInicio() {
     return;
   }
 
-  const prazo = dataBR(edicao.prazo);
-  const subs = {
-    inscricao: `Inscrições abertas. Depois do sorteio, cada um escolhe um jogo para quem tirou, e o desafio é zerar até ${prazo}.`,
-    sorteado: `O sorteio já saiu. Escolha o jogo de quem você tirou: tudo fica em segredo até a revelação. Prazo para zerar: ${prazo}.`,
-    encerrado: `O resultado saiu! Agora é zerar o seu jogo até ${prazo}.`,
-  };
-  app.append(cabecalho("Amigo Oculto de Jogos", subs[edicao.fase]), linhaFases(), cronograma());
+  app.append(cabecalho("Amigo Oculto de Jogos", subtituloInicio()), linhaFases(), cronograma());
 
   if (!session) {
     const c = el("section", "cartao centro");
@@ -1381,8 +1409,7 @@ function viewInicio() {
 
   if (edicao.fase === "inscricao") {
     if (session && (participo() || inscricaoAberta())) app.append(formInscricao());
-    else if (session)
-      app.append(el("p", "cartao hint centro", "As inscrições encerraram. O sorteio sai em breve!"));
+    else if (session) app.append(avisoFechado("🔒", "Inscrições encerradas", "Essa edição já fechou. Fica para a próxima! Você ainda pode acompanhar tudo por aqui."));
   } else if (edicao.fase === "sorteado") {
     if (session && participo()) app.append(cartaoSorteio());
     else if (session)
@@ -1405,9 +1432,17 @@ function viewInicio() {
   app.append(sec);
 }
 
+function avisoFechado(icone, titulo, texto) {
+  const c = el("section", "cartao aviso-fechado centro");
+  c.append(el("div", "fechado-icone", icone), el("h2", null, titulo), el("p", "hint", texto));
+  return c;
+}
+
 function formInscricao() {
   const meu = participantes.find((p) => p.user_id === meuId());
   const c = el("section", "cartao destaque presente");
+  if (meu && !inscricaoAberta())
+    c.append(el("p", "selo-fechado", "🔒 Inscrições encerradas: você está dentro! Ainda dá para editar o seu perfil."));
   c.append(
     el("h2", null, meu ? "Seu perfil" : "Quero participar"),
     el("p", "hint", "Tudo opcional e livre. Ajuda quem te tirar a acertar no jogo."),
@@ -1496,8 +1531,9 @@ function cartaoSorteio() {
     );
   } else if (!escolhaAberta()) {
     dir.append(
-      el("div", "capa media vazia-escolha", "!"),
-      el("p", null, "O prazo para escolher o jogo acabou. Fale com o admin."),
+      el("div", "capa media vazia-escolha fechada", "🔒"),
+      el("p", null, `A escolha encerrou em ${textoData(edicao.escolha_ate)}.`),
+      el("p", "hint", "Ficou sem jogo? Fale com o admin."),
     );
   } else {
     dir.append(

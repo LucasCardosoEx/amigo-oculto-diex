@@ -1041,3 +1041,23 @@ button.print:hover { border-color: var(--ouro); }
   background: center / contain no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 64'%3E%3Cpath d='M4 62V12c0-6 3-10 8-10' fill='none' stroke='%23d8401f' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M2 60h5' stroke='%23999' stroke-width='3'/%3E%3C/svg%3E");
 }
+
+/* ---------- Prazos encerrados ---------- */
+.cronograma li.passou { opacity: 0.65; border-style: dashed; }
+.cronograma li.passou span { color: var(--verde); }
+.cronograma li.passou b { color: var(--muted); }
+.aviso-fechado { padding: 26px 18px; }
+.aviso-fechado h2 { margin: 6px 0; }
+.aviso-fechado p { margin: 0; }
+.fechado-icone { font-size: 40px; }
+.selo-fechado {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  background: rgba(255, 201, 77, 0.12);
+  border: 1px solid rgba(255, 201, 77, 0.45);
+  color: var(--ouro);
+}
+.vazia-escolha.fechada { font-size: 48px; border-color: var(--muted); color: var(--muted); }
