@@ -746,9 +746,9 @@ async function salvarInscricao(form) {
 }
 
 async function sair() {
-  if (!(await pergunta("Sair desta edição?", "Suas listas de sugestões também são apagadas.", { ok: "Sair", perigo: true, icone: "🚪" })))
+  if (!(await pergunta("Cancelar inscrição?", "Você sai desta edição e suas listas de sugestões também são apagadas.", { ok: "Cancelar inscrição", perigo: true, icone: "🚪" })))
     return;
-  if (await chamar("ao_sair", { p_ano: edicao.ano }, "Você saiu da edição."))
+  if (await chamar("ao_sair", { p_ano: edicao.ano }, "Inscrição cancelada."))
     carregar();
 }
 
@@ -1577,7 +1577,7 @@ function formInscricao() {
   if (!meu) semSom(ok); // entrar já toca o "confirmar"
   ok.type = "submit";
   acoes.append(ok);
-  if (meu) acoes.append(botao("Sair da edição", "ghost perigo", sair));
+  if (meu) acoes.append(botao("Cancelar inscrição", "ghost perigo", sair));
   f.append(acoes);
   f.onsubmit = (e) => {
     e.preventDefault();
