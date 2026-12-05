@@ -52,7 +52,7 @@ const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // alguns sons soam mais altos que outros: aqui ficam mais baixos
-const AJUSTE = { hl3: 0.45, desistiu: 0.8, tambor: 0.85, primeiro: 0.85 };
+const AJUSTE = { hl3: 0.45, desistiu: 0.8, tambor: 2.2, primeiro: 0.85 };
 
 function som(nome) {
   try {
@@ -1807,19 +1807,21 @@ function cartaoPar(p, grande) {
 }
 
 let rufando = false;
+const ESPERA_REVELAR = 7400; // ms: tempo do suspense antes de cada par (acompanha o tambor.mp3)
 function revelarProximo() {
   if (rufando) return;
   rufando = true;
   som("tambor");
   const palco = document.querySelector(".palco");
   if (palco) palco.classList.add("rufando");
+  // espera o som do tambor (baú do Zelda, ~7,4 s) antes de mostrar o par
   setTimeout(() => {
     rufando = false;
     revelados++;
     som("revelar");
     confete(60);
     render(true);
-  }, 1500);
+  }, ESPERA_REVELAR);
 }
 
 function viewRevelacao() {
