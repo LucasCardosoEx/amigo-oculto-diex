@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261205q";
+const VERSAO = "20261205r";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1383,7 +1383,7 @@ function renderConta() {
   aw.rel = "noopener";
   aw.title = "DiEx Awards";
   aw.setAttribute("aria-label", "Abrir o DiEx Awards");
-  aw.append(el("span", null, "🏆"), el("span", "aw-txt", "Awards"));
+  aw.append(el("span", null, "🏆"), el("span", "aw-txt", "DiEx Awards"));
   box.append(aw);
   if (!sb) return;
   if (session) {

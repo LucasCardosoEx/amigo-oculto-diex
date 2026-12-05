@@ -1491,3 +1491,12 @@ button.print:hover { border-color: var(--ouro); }
 }
 .aviso-versao button { min-height: 36px; padding: 6px 14px; }
 .aviso-versao { left: 12px; right: 12px; transform: none; margin: 0 auto; width: fit-content; z-index: 110; }
+/* "DiEx Awards" no topo: diminui antes de esconder o texto */
+@media (max-width: 600px) {
+  .botao-awards { width: auto; padding: 0 9px; gap: 4px; font-size: 11px; }
+  .aw-txt { display: inline; }
+}
+@media (max-width: 430px) {
+  .botao-awards { width: 38px; padding: 0; }
+  .aw-txt { display: none; }
+}
