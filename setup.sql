@@ -759,10 +759,10 @@ insert into public.ao_historico (ano, ordem, nome, usuario, avatar, escolheu, jo
   (2024, 4, 'robs',             'arakinator',  'img/historico/2024-robs-avatar.webp',      'ArthasEx',         'Projekt: Passion',                         'img/historico/2024-robs-capa.webp',      'zerado'),
   (2024, 5, 'Kamurakun',        'kamurakun',   'img/historico/2024-kamurakun-avatar.webp', 'robs',             'Inscryption',                              'img/historico/2024-kamurakun-capa.webp', 'zerado'),
   (2024, 6, 'Unundark',         'unundark',    'img/historico/2024-unundark-avatar.webp',  'Kamurakun',        'Far Cry',                                  'img/historico/2024-unundark-capa.webp',  'nao_comecou'),
-  (2025, 1, 'Alazard',          'vampiribeck', 'img/historico/2025-alazard-avatar.webp',   '',                 'Hollow Knight: Silksong',                  'img/historico/2025-alazard-capa.webp',   'nao_comecou'),
+  (2025, 1, 'Alazard',          'vampiribeck', 'img/historico/2025-alazard-avatar.webp',   'ArthasEx',                 'Hollow Knight: Silksong',                  'img/historico/2025-alazard-capa.webp',   'nao_comecou'),
   (2025, 2, 'O dragão de Diex', 'bern_rezz',   'img/historico/2025-dragao-avatar.webp',    'robs',             'Judgment',                                 'img/historico/2025-dragao-capa.webp',    'nao_comecou'),
-  (2025, 3, 'ArthasEx',         'arthasex',    'img/historico/2025-arthasex-avatar.webp',  '',                 'Kingdom Come: Deliverance',                'img/historico/2025-arthasex-capa.webp',  'nao_comecou'),
-  (2025, 4, 'robs',             'arakinator',  'img/historico/2025-robs-avatar.webp',      '',                 'Forza Horizon 4: LEGO Speed Champions',    'img/historico/2025-robs-capa.webp',      'nao_comecou'),
+  (2025, 3, 'ArthasEx',         'arthasex',    'img/historico/2025-arthasex-avatar.webp',  'Kamurakun',                 'Kingdom Come: Deliverance',                'img/historico/2025-arthasex-capa.webp',  'nao_comecou'),
+  (2025, 4, 'robs',             'arakinator',  'img/historico/2025-robs-avatar.webp',      'Alazard',                 'Forza Horizon 4: LEGO Speed Champions',    'img/historico/2025-robs-capa.webp',      'nao_comecou'),
   (2025, 5, 'Kamurakun',        'kamurakun',   'img/historico/2025-kamurakun-avatar.webp', 'Fran_',            'Castle Crashers',                          'img/historico/2025-kamurakun-capa.webp', 'nao_comecou'),
   (2025, 6, 'Fran_',            'frantutu',    'img/historico/2025-fran-avatar.webp',      'O dragão de Diex', 'Yakuza 0',                                 'img/historico/2025-fran-capa.webp',      'nao_comecou')
 on conflict (ano, ordem) do nothing;
