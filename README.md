@@ -82,7 +82,8 @@ Ficam na pasta `songs/`. Para trocar, substitua o arquivo **mantendo o nome** (c
 | `confirmar.mp3` | Ao entrar na edição e ao confirmar o jogo |
 | `fase.mp3` | Quando a inscrição ou a escolha fecham pelo horário |
 | `tambor.mp3` | Rufar antes de cada par da revelação (~1,5 s) |
-| `revelar.mp3` | Quando o resultado sai e quando cada par aparece na revelação |
+| `resultado.mp3` | Quando o admin encerra e o resultado sai (para todo mundo com o site aberto) |
+| `revelar.mp3` | Quando cada par aparece na revelação |
 | `jogando.mp3` | Ao marcar "Jogando" |
 | `zerou.mp3` | Ao marcar "Zerei" |
 | `desistiu.mp3` | Ao marcar "Desisti" |
