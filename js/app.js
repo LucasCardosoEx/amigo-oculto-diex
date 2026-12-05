@@ -47,7 +47,8 @@ function gravarLocal(chave, valor) {
 // ---------------------------------------------------------------------
 //  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
 // ---------------------------------------------------------------------
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "clique"];
+// Sons só em momentos marcantes (sem som de clique)
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase"];
 const audios = {};
 let mudo = lerLocal("ao_mudo") === "1";
 
@@ -69,7 +70,7 @@ function som(nome) {
 function alternarSom() {
   mudo = !mudo;
   gravarLocal("ao_mudo", mudo ? "1" : "0");
-  if (!mudo) som("clique");
+
   renderConta();
 }
 
@@ -501,6 +502,7 @@ async function carregarTudo() {
     );
     console.error(e.error);
     carregou = true;
+    if (window.fimCarregamento) window.fimCarregamento();
     return render();
   }
   aviso("");
@@ -572,7 +574,11 @@ async function carregarTudo() {
   ultimaVersao = edicao ? `${edicao.fase}:${edicao.versao ?? ""}` : "";
   ultimaCarga = Date.now();
   render();
+  if (window.fimCarregamento) window.fimCarregamento();
   if (mudouFase) {
+    // fase avançou (para todo mundo com o site aberto): som + aviso
+    if (edicao.fase === "sorteado") som("sorteio");
+    else if (edicao.fase === "encerrado") (som("revelar"), confete(80));
     const msgs = {
       sorteado: "O sorteio saiu! 🎁",
       encerrado: "O resultado saiu! 🎉",
@@ -609,7 +615,10 @@ async function conferirVersao() {
     [edicao.inscricao_ate, edicao.escolha_ate].some(
       (d) => d && new Date(d).getTime() > ultimaCarga && passou(d),
     );
-  if (cruzou) return carregar();
+  if (cruzou) {
+    som("fase"); // inscrição ou escolha acabou de fechar pelo horário
+    return carregar();
+  }
   if (v !== ultimaVersao || velho || (r.data && edicao && r.data.ano !== edicao.ano))
     carregar();
 }
@@ -641,7 +650,7 @@ async function salvarInscricao(form) {
     novo ? "Você está dentro! 🎁" : "Perfil salvo.",
   );
   if (r) {
-    som(novo ? "confirmar" : "clique");
+    if (novo) som("confirmar");
     carregar();
   }
 }
@@ -690,7 +699,6 @@ async function sugerir(para, form) {
     if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
     return;
   }
-  som("clique");
   // mostra na hora usando as imagens que já estão no navegador
   enviados.forEach((c, k) => capas.set(c, { url: URL.createObjectURL(pend[k]), expira: Date.now() + 3600_000 }));
   printsPendentes.delete(para);
@@ -755,8 +763,13 @@ async function mudarStatus(status) {
     som("zerou");
     confete(120);
     toast("Zerou! 🏆");
+  } else if (status === "jogando") {
+    som("jogando");
+    toast("Bora! 🎮");
+  } else if (status === "desistiu") {
+    som("desistiu");
+    toast("Fica para a próxima… 🏳️");
   } else {
-    som("clique");
     toast("Status atualizado.");
   }
 }
@@ -898,7 +911,6 @@ async function sortear() {
     return;
   const r = await chamar("ao_sortear", { p_ano: edicao.ano }, null);
   if (!r) return;
-  som("sorteio");
   toast(
     r.repetiu_par_do_ano_passado
       ? "Sorteado! (não deu para evitar todos os pares do ano passado)"
@@ -1206,7 +1218,6 @@ async function baixarRelatorio(b) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  som("clique");
 }
 
 // ---------------------------------------------------------------------
@@ -2057,7 +2068,9 @@ window.addEventListener("hashchange", () => {
 
   render();
 
+  const parar = () => window.fimCarregamento && window.fimCarregamento();
   if (!window.supabase) {
+    parar();
     aviso("Não deu para carregar a biblioteca do Supabase. Verifique sua conexão.", true);
     return;
   }
@@ -2068,6 +2081,7 @@ window.addEventListener("hashchange", () => {
     CFG.supabaseUrl.includes("SEU-PROJETO") ||
     CFG.supabaseAnonKey.includes("COLE")
   ) {
+    parar();
     aviso("Preencha supabaseUrl e supabaseAnonKey no arquivo js/config.js.", true);
     return;
   }

@@ -78,14 +78,20 @@ Ficam na pasta `songs/`. Para trocar, substitua o arquivo **mantendo o nome** (c
 
 | Arquivo | Quando toca |
 |---|---|
-| `sorteio.mp3` | Ao abrir o presente ("Você tirou…") e quando o admin sorteia |
+| `sorteio.mp3` | Quando o sorteio sai (para todo mundo com o site aberto) e ao abrir o presente |
 | `confirmar.mp3` | Ao entrar na edição e ao confirmar o jogo |
+| `fase.mp3` | Quando a inscrição ou a escolha fecham pelo horário |
 | `tambor.mp3` | Rufar antes de cada par da revelação (~1,5 s) |
-| `revelar.mp3` | Quando o par aparece na revelação |
-| `zerou.mp3` | Quando alguém marca "Zerei" |
-| `clique.mp3` | Ações pequenas (sugestão, status, relatório) |
+| `revelar.mp3` | Quando o resultado sai e quando cada par aparece na revelação |
+| `jogando.mp3` | Ao marcar "Jogando" |
+| `zerou.mp3` | Ao marcar "Zerei" |
+| `desistiu.mp3` | Ao marcar "Desisti" |
 
 Cada pessoa liga/desliga os sons no botão 🔊 do topo.
+
+## Tela de carregamento
+
+As imagens ficam em `img/carregando/` (1.webp, 2.webp…). Para trocar ou adicionar, coloque os arquivos lá e atualize a lista no começo de `js/carregando.js`. As frases engraçadas também ficam nesse arquivo.
 
 ## Relatório
 
