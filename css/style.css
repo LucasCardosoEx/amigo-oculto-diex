@@ -1156,3 +1156,38 @@ button.print:hover { border-color: var(--ouro); }
 @media (max-width: 700px) {
   .grade-participantes { grid-template-columns: 1fr; }
 }
+
+/* =====================================================================
+   Sugestões: grade de 3 (opção C) com linhas compactas (estilo B).
+   Cartões da mesma linha com a mesma altura; formulário sempre embaixo.
+   ===================================================================== */
+.grade-listas { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+@media (max-width: 1000px) { .grade-listas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .grade-listas { grid-template-columns: 1fr; } }
+
+.lista .sugestoes,
+.bloco-autor .sugestoes { grid-template-columns: 1fr; gap: 5px; }
+.lista .sugestoes li,
+.bloco-autor .sugestoes li { flex-direction: row; align-items: flex-start; padding: 7px 9px; }
+.lista .sugestoes li > div,
+.bloco-autor .sugestoes li > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 9px;
+  align-items: start;
+  width: 100%;
+}
+.lista .sugestoes li > div > :not(.prints),
+.bloco-autor .sugestoes li > div > :not(.prints) { grid-column: 2; }
+.lista .sugestoes li .prints,
+.bloco-autor .sugestoes li .prints {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  flex-direction: column;
+  margin: 0;
+  gap: 3px;
+}
+.lista .sugestoes li .print,
+.bloco-autor .sugestoes li .print { width: 44px; height: 30px; }
+.lista .sugestoes li.editando > form { width: 100%; }
+.tirou-tag { align-self: flex-start; margin-top: -2px; }

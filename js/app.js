@@ -1707,9 +1707,9 @@ function viewSugestoes() {
     sec.dataset.para = p.user_id;
     const h = el("div", "participante-topo");
     h.append(avatar(p.user_id, "grande"), el("h3", null, perfil(p.user_id).nick));
-    if (abriu && meu.tirou === p.user_id) h.append(el("span", "pill ok", "quem você tirou"));
     h.append(contador(sugestoes.filter((x) => x.autor === meuId() && x.para === p.user_id).length));
     sec.append(h);
+    if (abriu && meu.tirou === p.user_id) sec.append(el("span", "pill ok tirou-tag", "🎁 quem você tirou"));
     const dica = [p.plataformas, p.gosta].filter(Boolean).join(" · ");
     if (dica) sec.append(el("p", "hint", dica));
     if (p.evita) sec.append(el("p", "hint evita", "Evita: " + p.evita));
