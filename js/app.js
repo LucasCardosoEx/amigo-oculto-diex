@@ -1855,11 +1855,11 @@ function viewRevelacao() {
   const acoes = el("div", "acoes centro");
   if (revelados < total) {
     acoes.append(
-      botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo),
       botao("Mostrar tudo", "ghost", () => {
         revelados = total;
         render(true);
       }),
+      botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo),
     );
   } else {
     acoes.append(
