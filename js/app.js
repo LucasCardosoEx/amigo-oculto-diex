@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206e";
+const VERSAO = "20261206f";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1895,12 +1895,31 @@ function cartaoResultado() {
   return c;
 }
 
-function seletorStatus(atual) {
+// Status de uma edição anterior que ainda está no prazo (pela aba Resultados)
+async function mudarStatusDe(ed, par, status) {
+  if (par.status === status) return;
+  if (status === "desistiu" && !(await pergunta("Desistir do jogo?", "No relatório ele aparece em vermelho. Dá para mudar depois.", { ok: "Desisti", perigo: true, icone: "🏳️" })))
+    return;
+  const antes = par.status;
+  par.status = status;
+  render(true);
+  const ok = await chamar("ao_mudar_status", { p_ano: ed.ano, p_status: status }, null);
+  if (!ok) {
+    par.status = antes;
+    return render(true);
+  }
+  if (status === "zerado") (som("zerou"), confete(120), toast("Zerou! 🏆"));
+  else if (status === "jogando") (som("jogando"), toast("Bora! 🎮"));
+  else if (status === "desistiu") (som("desistiu"), toast("Fica para a próxima… 🏳️"));
+  else toast("Status atualizado.");
+}
+
+function seletorStatus(atual, aoMudar = mudarStatus) {
   const g = el("div", "segmentado");
   g.setAttribute("role", "group");
   g.setAttribute("aria-label", "Seu progresso");
   Object.entries(STATUS).forEach(([k, t]) => {
-    const b = botao(t, k === atual ? "on " + k : k, () => mudarStatus(k));
+    const b = semSom(botao(t, k === atual ? "on " + k : k, () => aoMudar(k)));
     b.setAttribute("aria-pressed", String(k === atual));
     g.append(b);
   });
@@ -2399,6 +2418,11 @@ function cartaoResultadoPar(p, ed) {
   const pes = el("div", "res-pessoa " + corDoStatus(st, ed));
   pes.append(avatar(p.tirou, "res-av"), el("b", "res-nick", perfil(p.tirou).nick));
   pes.append(el("span", "res-status", p.jogo ? rotuloStatusDe(st, ed) : "Sem jogo"));
+  if (!souAdmin && p.jogo && p.tirou === meuId() && !edicaoAcabou(ed) && !(edicao && edicao.ano === ed.ano)) {
+    const g = seletorStatus(st, (k) => mudarStatusDe(ed, p, k));
+    g.classList.add("res-admin");
+    pes.append(g);
+  }
   if (souAdmin && p.jogo) {
     const g = el("div", "segmentado res-admin");
     g.setAttribute("role", "group");

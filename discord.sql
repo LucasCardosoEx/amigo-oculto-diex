@@ -296,8 +296,8 @@ begin
     select * into aj from ao_bot.ajustes where id = 1;
     if aj is null or not aj.avisar_status then return null; end if;
     select * into e from public.ao_edicoes where ano = new.ano;
-    -- só a edição mais recente e já revelada (ajustes em edições antigas não avisam)
-    if e.fase <> 'encerrado' or e.ano <> (select max(ano) from public.ao_edicoes) then return null; end if;
+    -- só edições reveladas com o prazo correndo (ajustes em edições antigas não avisam)
+    if e.fase <> 'encerrado' or (now() at time zone 'America/Sao_Paulo')::date > e.prazo then return null; end if;
     -- cada status só avisa uma vez por pessoa (evita spam de quem fica trocando)
     if not ao_bot.primeira_vez(format('status-%s-%s-%s', new.ano, new.tirou, new.status)) then return null; end if;
 
@@ -440,8 +440,10 @@ begin
     end if;
   end loop;
 
-  select * into e from public.ao_edicoes where fase = 'encerrado' order by ano desc limit 1;
-  if e is null then return; end if;
+  -- todas as edições reveladas que ainda estão no prazo (ou acabaram ontem):
+  -- a de 2026 continua recebendo lembretes mesmo depois de abrir a de 2027
+  for e in select * from public.ao_edicoes
+            where fase = 'encerrado' and prazo >= hoje - 1 order by ano loop
   dias := e.prazo - hoje;
 
   -- 📆 resumo mensal (dia 1º), enquanto o prazo corre e se a revelação não foi nos últimos 7 dias
@@ -456,7 +458,7 @@ begin
       '🎮 Jogando: ' || ao_bot.lista_status(e.ano, array['jogando']),
       '⏳ Ainda não começaram: ' || ao_bot.lista_status(e.ano, array['nao_comecou']));
     perform ao_bot.enviar(ao_bot.embed(
-      format('📆 Amigo Oculto em %s',
+      format('📆 Amigo Oculto %s · %s', e.ano,
              (array['janeiro','fevereiro','março','abril','maio','junho','julho','agosto',
                     'setembro','outubro','novembro','dezembro'])[extract(month from hoje - 1)::int]),
       texto || format(E'\n\nFaltam **%s dias** para o fim do prazo.', dias), 5793266, '#/progresso'));
@@ -486,6 +488,7 @@ begin
       'O prazo acabou. Assim ficou:' || case when texto <> '' then E'\n\n' || texto else '' end,
       3923332, '#/resultados'));
   end if;
+  end loop;
 end $$;
 
 -- ---------------------------------------------------------------------

@@ -168,9 +168,12 @@ create or replace function public.ao_salvar_inscricao(
 returns void language plpgsql security definer set search_path = public as $$
 declare
   eu uuid := auth.uid();
-  f  text := public.ao_fase(p_ano);
+  f  text;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  -- espera um sorteio em andamento terminar (senão a pessoa entraria sem par)
+  perform 1 from public.ao_edicoes where ano = p_ano for share;
+  f := public.ao_fase(p_ano);
   if f is null then raise exception 'Essa edição não existe.'; end if;
   if char_length(coalesce(p_plataformas, '')) > 200
      or char_length(coalesce(p_gosta, '')) > 400
@@ -205,6 +208,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare eu uuid := auth.uid();
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  perform 1 from public.ao_edicoes where ano = p_ano for share;
   if public.ao_fase(p_ano) is distinct from 'inscricao' then
     raise exception 'Depois do sorteio não dá mais para sair. Fale com o admin.';
   end if;
@@ -252,8 +256,7 @@ $$;
 create or replace function public.ao_edicao_passada(p_ano int) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce((select (now() at time zone 'America/Sao_Paulo')::date > prazo
-                     from public.ao_edicoes where ano = p_ano), false)
-      or exists (select 1 from public.ao_edicoes where ano > p_ano);
+                     from public.ao_edicoes where ano = p_ano), false);
 $$;
 
 create or replace function public.ao_mudar_status(p_ano int, p_status text)
@@ -401,6 +404,7 @@ create or replace function public.ao_remover_participante(p_ano int, p_user uuid
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  perform 1 from public.ao_edicoes where ano = p_ano for share;
   if public.ao_fase(p_ano) is distinct from 'inscricao' then
     raise exception 'Só dá para remover antes do sorteio.';
   end if;
@@ -424,11 +428,12 @@ declare
   i     int;
 begin
   if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  -- trava a edição ANTES de conferir: dois cliques ao mesmo tempo não sorteiam duas vezes,
+  -- e ninguém entra ou sai no meio do sorteio
+  perform 1 from public.ao_edicoes where ano = p_ano for update;
   if public.ao_fase(p_ano) is distinct from 'inscricao' then
     raise exception 'O sorteio só roda na fase de inscrição.';
   end if;
-  -- trava a edição para dois cliques ao mesmo tempo não sortearem duas vezes
-  perform 1 from public.ao_edicoes where ano = p_ano for update;
 
   select array_agg(user_id) into ids from public.ao_participantes where ano = p_ano;
   n := coalesce(array_length(ids, 1), 0);
@@ -636,7 +641,7 @@ begin
      and public.ao_fase(v_ano) in ('inscricao', 'sorteado')
      and public.ao_participa(v_ano, eu)
      and (select count(*) from storage.objects o
-           where o.bucket_id = 'ao-prints' and o.name like v_ano || '/' || eu || '/%') < 300;
+           where o.bucket_id = 'ao-prints' and o.name like v_ano || '/' || eu || '/%') < 60;
 end;
 $$;
 
