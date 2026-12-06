@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261205u";
+const VERSAO = "20261206a";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -55,11 +55,11 @@ function gravarLocal(chave, valor) {
 //  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
 // ---------------------------------------------------------------------
 // Sons só em momentos marcantes (sem som de clique)
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost", "cancelar"];
+const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost", "cancelar", "salvar"];
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)
-const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.53, cancelar: 0.53 };
+const AJUSTE = { confirmar: 1.28, desistiu: 3.07, fase: 1.08, hl3: 0.55, hmm: 2.33, jogando: 1.17, primeiro: 0.69, resultado: 0.5, revelar: 1.92, sorteio: 1.92, tambor: 1.3, todos: 0.7, ultimodia: 3.57, zerou: 1.3, sugestao: 1.36, hover: 0.3, ost: 0.53, cancelar: 0.53, salvar: 1.24 };
 
 // Para a trilha surpresa abaixando o volume aos poucos (ao sair da aba ou na revelação)
 function pararOst() {
@@ -772,7 +772,7 @@ async function salvarInscricao(form) {
     novo ? "Você está dentro! 🎁" : "Perfil salvo.",
   );
   if (r) {
-    if (novo) som("confirmar");
+    som(novo ? "confirmar" : "salvar");
     carregar();
   }
 }
@@ -910,6 +910,7 @@ async function salvarEdicao(id, form) {
     if (enviados.length) await sb.storage.from(PRINTS).remove(enviados);
     return;
   }
+  som("salvar");
   // 3) os prints que saíram ficam soltos: apaga da pasta
   const removidos = ((sug && sug.prints) || []).filter((c) => !novaLista.includes(c));
   if (removidos.length) sb.storage.from(PRINTS).remove(removidos);
@@ -1672,7 +1673,7 @@ function formInscricao() {
   });
   const acoes = el("div", "acoes");
   const ok = botao(meu ? "Salvar perfil" : "Participar", "primario");
-  if (!meu) semSom(ok); // entrar já toca o "confirmar"
+  semSom(ok); // o som toca quando der certo (confirmar ao entrar, salvar ao editar)
   ok.type = "submit";
   acoes.append(ok);
   if (meu) acoes.append(botao("Cancelar inscrição", "ghost perigo cancelar-insc", sair));
@@ -2001,7 +2002,7 @@ function listaSugestoes(lista, editavel) {
       n.placeholder = "Comentário, trailer do jogo, etc. (opcional)";
       n.setAttribute("aria-label", "Comentário");
       const acoes = el("div", "acoes-editar");
-      const ok = botao("Salvar", "primario");
+      const ok = semSom(botao("Salvar", "primario"));
       ok.type = "submit";
       acoes.append(
         botaoCancelar(() => {
@@ -2362,6 +2363,7 @@ async function salvarHist(h, campos) {
     return false;
   }
   toast("Salvo.");
+  if (!("status" in campos)) som("salvar");
   return true;
 }
 
@@ -2393,7 +2395,7 @@ function cartaoHistorico(h, ed) {
     e2.placeholder = "Quem escolheu";
     e2.setAttribute("aria-label", "Quem escolheu");
     const acoes = el("div", "acoes-editar");
-    const ok = botao("Salvar", "primario");
+    const ok = semSom(botao("Salvar", "primario"));
     ok.type = "submit";
     acoes.append(botaoCancelar(() => ((editandoHist = null), render(true))), ok);
     f.append(j, e2, acoes);
@@ -2569,7 +2571,10 @@ async function salvarDatas(f) {
     },
     "Datas salvas.",
   );
-  if (r) carregar();
+  if (r) {
+    som("salvar");
+    carregar();
+  }
 }
 
 function campo(rotulo, nome, tipo, valor, dica) {
@@ -2601,7 +2606,7 @@ function cartaoDatas() {
     campo("Zerar até", "prazo", "date", edicao.prazo, "Obrigatório"),
   );
   const acoes = el("div", "acoes");
-  const ok = botao("Salvar datas", "primario");
+  const ok = semSom(botao("Salvar datas", "primario"));
   ok.type = "submit";
   acoes.append(ok);
   f.append(acoes);
