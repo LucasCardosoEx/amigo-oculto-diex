@@ -4,6 +4,7 @@
 --
 --  O que avisa (nada do sorteio vaza antes da revelação):
 --   • Inscrições abertas, cronograma atualizado e inscrições encerradas
+--   • Cada nova inscrição (com o perfil da pessoa, para lembrar das sugestões)
 --   • Sorteio feito / desfeito
 --   • Escolha dos jogos: lembrete 1 dia antes, "todo mundo escolheu" e
 --     "escolha encerrada" (só contagem, sem nomes)
@@ -216,6 +217,43 @@ create trigger ao_bot_edicao
   for each row execute function ao_bot.ao_mudar_edicao();
 
 -- ---------------------------------------------------------------------
+--  Nova inscrição: avisa quem entrou e lembra de montar as sugestões
+-- ---------------------------------------------------------------------
+create or replace function ao_bot.ao_nova_inscricao() returns trigger
+language plpgsql security definer set search_path = public, ao_bot as $$
+declare
+  n      int;
+  perfil text;
+begin
+  begin
+    if public.ao_fase(new.ano) is distinct from 'inscricao' then return null; end if;
+    -- cada pessoa só é anunciada uma vez por edição (cancelar e voltar não repete)
+    if not ao_bot.primeira_vez(format('inscricao-%s-%s', new.ano, new.user_id)) then return null; end if;
+    select count(*) into n from public.ao_participantes where ano = new.ano;
+    perfil := concat_ws(E'\n',
+      case when new.plataformas <> '' then '🕹️ Joga em: ' || left(new.plataformas, 200) end,
+      case when new.gosta <> '' then '💜 Curte: ' || left(new.gosta, 300) end,
+      case when new.evita <> '' then '🚫 Evita: ' || left(new.evita, 300) end);
+    perform ao_bot.enviar(ao_bot.embed(
+      format('🙋 %s entrou no Amigo Oculto!', ao_bot.nick(new.user_id)),
+      case when perfil <> '' then perfil || E'\n\n' else '' end
+        || case when n = 1 then 'É a primeira pessoa inscrita! '
+                else format('Agora somos **%s participantes**. ', n) end
+        || 'Se quiser, já monte as suas sugestões de jogos para quem entrou: '
+        || 'ficam em segredo até a revelação.',
+      16732013, '#/sugestoes'));
+  exception when others then
+    raise warning 'Discord: %', sqlerrm;
+  end;
+  return null;
+end $$;
+
+drop trigger if exists ao_bot_inscricao on public.ao_participantes;
+create trigger ao_bot_inscricao
+  after insert on public.ao_participantes
+  for each row execute function ao_bot.ao_nova_inscricao();
+
+-- ---------------------------------------------------------------------
 --  Status depois da revelação (jogando, zerou, depois do prazo, desistiu)
 -- ---------------------------------------------------------------------
 create or replace function ao_bot.ao_mudar_status() returns trigger
@@ -394,4 +432,4 @@ select cron.schedule('ao-diario', '0 15 * * *', 'select ao_bot.diario()');
 select
   (select count(*) from vault.secrets where name = 'ao_discord_webhook') as webhook_configurado,
   (select count(*) from cron.job where jobname like 'ao-%') as agendamentos,
-  (select count(*) from pg_trigger where tgname in ('ao_bot_edicao', 'ao_bot_status')) as gatilhos;
+  (select count(*) from pg_trigger where tgname in ('ao_bot_edicao', 'ao_bot_status', 'ao_bot_inscricao')) as gatilhos;
