@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206d";
+const VERSAO = "20261206e";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1221,7 +1221,11 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
     document.fonts.load('600 20px "Inter"'),
     document.fonts.load('700 26px "Inter"'),
   ]).catch(() => {});
-  await carregarCapas(todos.map((p) => p.capa));
+  // edições antigas (histórico) já trazem nome, foto e capa prontos
+  const hist = todos.length && todos[0].nome !== undefined;
+  const nomeRecebeu = (p) => (hist ? p.nome : perfil(p.tirou).nick) || "?";
+  const nomeEscolheu = (p) => (hist ? p.escolheu || "?" : perfil(p.quem).nick);
+  if (!hist) await carregarCapas(todos.map((p) => p.capa));
 
   const lista = [...todos].sort((a, b) => a.ordem - b.ordem);
   const COLS = lista.length > 1 ? 2 : 1;
@@ -1269,6 +1273,11 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
 
   const imagens = await Promise.all(
     lista.map(async (p) => {
+      if (hist)
+        return {
+          av: p.avatar ? await carregarImagem(p.avatar) : null,
+          capa: p.capa ? await carregarImagem(p.capa) : null,
+        };
       const av = perfil(p.tirou).avatar;
       const capa = p.capa && capas.get(p.capa);
       return {
@@ -1326,7 +1335,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
       ctx.font = '800 42px "Bricolage Grotesque", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText((perfil(p.tirou).nick || "?")[0].toUpperCase(), ax + ar, ay + ar + 2);
+      ctx.fillText(nomeRecebeu(p)[0].toUpperCase(), ax + ar, ay + ar + 2);
     }
     ctx.restore();
 
@@ -1334,7 +1343,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = escuro;
     ctx.font = '800 30px "Bricolage Grotesque", sans-serif';
-    ctx.fillText(cortarTexto(ctx, perfil(p.tirou).nick, CW - 44), x + 24, y + 160);
+    ctx.fillText(cortarTexto(ctx, nomeRecebeu(p), CW - 44), x + 24, y + 160);
 
     // etiqueta de status
     const rot = p.jogo ? rotuloStatusDe(p.status, ed) : "Sem jogo";
@@ -1360,7 +1369,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
     }
     // quem escolheu, embaixo da capa
     ctx.font = '700 14px "Inter", sans-serif';
-    const por = cortarTexto(ctx, perfil(p.quem).nick, VW - 30);
+    const por = cortarTexto(ctx, nomeEscolheu(p), VW - 30);
     const pw = ctx.measureText(por).width + 18;
     retanguloArredondado(ctx, cx + (VW - pw) / 2, y + CH - 34, pw, 24, 6);
     ctx.fillStyle = "rgba(20,11,22,.85)";
@@ -2542,7 +2551,14 @@ function painelHistorico(ed) {
     leg.append(i);
   });
   painel.append(leg, el("p", "res-fase sub", "Edição de antes do site, montada a partir dos prints."));
-  return painel;
+  const lista = historico.filter((h) => h.ano === ed.ano);
+  const acoes = el("div", "acoes centro res-acoes");
+  const b = botao("Baixar como imagem", "primario", () => baixarRelatorio(b, ed, lista));
+  acoes.append(b);
+  if (souAdmin) acoes.append(botaoPostar(ed, lista));
+  const box = el("div");
+  box.append(painel, acoes);
+  return box;
 }
 
 // Edição em andamento: só o que já é público (inscritos, fase e contagem), nada do sorteio

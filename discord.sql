@@ -499,12 +499,19 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+-- edição revelada no site OU edição antiga do histórico (2024, 2025…)
+create or replace function ao_bot.edicao_revelada(p_ano int) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.ao_fase(p_ano) = 'encerrado'
+      or exists (select 1 from public.ao_historico where ano = p_ano);
+$$;
+
 create or replace function public.ao_pode_publicar(nome text) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare v_ano int := public.ao_ano_do_arquivo(nome);
 begin
   return public.eh_admin() and v_ano is not null
-     and public.ao_fase(v_ano) = 'encerrado'
+     and ao_bot.edicao_revelada(v_ano)
      and nome ~ ('^' || v_ano || '/(capas/[0-9a-f-]{36}\.(webp|jpg)|relatorio-[a-z0-9-]{8,64}\.png)$');
 end;
 $$;
@@ -528,7 +535,7 @@ declare
   aj ao_bot.ajustes;
 begin
   if not public.eh_admin() then raise exception 'Só o admin.'; end if;
-  if public.ao_fase(p_ano) is distinct from 'encerrado' then
+  if not coalesce(ao_bot.edicao_revelada(p_ano), false) then
     raise exception 'O relatório só pode ser postado depois da revelação.';
   end if;
   if p_caminho !~ ('^' || p_ano || '/relatorio-[a-z0-9-]{8,64}\.png$')
