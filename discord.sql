@@ -109,6 +109,19 @@ begin
     'description', left(texto, 4000))));
 end $$;
 
+-- foto do Discord da pessoa no topo do aviso (só aceita foto do servidor do Discord)
+create or replace function ao_bot.com_autor(msg jsonb, p uuid) returns jsonb
+language plpgsql stable security definer set search_path = public, ao_bot as $$
+declare
+  foto text;
+begin
+  if msg is null then return null; end if;
+  select avatar into foto from public.perfis where id = p;
+  return jsonb_set(msg, '{embeds,0,author}', jsonb_strip_nulls(jsonb_build_object(
+    'name', left(ao_bot.nick(p), 100),
+    'icon_url', case when foto like 'https://cdn.discordapp.com/%' then foto end)));
+end $$;
+
 -- link público de um arquivo da pasta ao-publico
 create or replace function ao_bot.link_publico(caminho text) returns text
 language sql stable security definer set search_path = ao_bot as $$
@@ -256,14 +269,14 @@ begin
       case when new.plataformas <> '' then '🕹️ Joga em: ' || left(new.plataformas, 200) end,
       case when new.gosta <> '' then '💜 Curte: ' || left(new.gosta, 300) end,
       case when new.evita <> '' then '🚫 Evita: ' || left(new.evita, 300) end);
-    perform ao_bot.enviar(ao_bot.embed(
+    perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
       format('🙋 %s entrou no Amigo Oculto!', ao_bot.nick(new.user_id)),
       case when perfil <> '' then perfil || E'\n\n' else '' end
         || case when n = 1 then 'É a primeira pessoa inscrita! '
                 else format('Agora somos **%s participantes**. ', n) end
         || 'Se quiser, já monte as suas sugestões de jogos para quem entrou: '
         || 'ficam em segredo até a revelação.',
-      16732013, '#/sugestoes'));
+      16732013, '#/sugestoes'), new.user_id));
   exception when others then
     raise warning 'Discord: %', sqlerrm;
   end;
@@ -323,19 +336,19 @@ begin
       if capa is not null then
         msg := jsonb_set(msg, '{embeds,0,thumbnail}', jsonb_build_object('url', capa));
       end if;
-      perform ao_bot.enviar(msg);
+      perform ao_bot.enviar(ao_bot.com_autor(msg, new.tirou));
     elsif new.status = 'atrasado' then
-      perform ao_bot.enviar(ao_bot.embed(
+      perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
         format('🟣 %s zerou %s depois do prazo', quem, new.jogo),
-        format('Atrasado, mas zerou! Jogo escolhido por **%s**.', de), 11832575, '#/resultados'));
+        format('Atrasado, mas zerou! Jogo escolhido por **%s**.', de), 11832575, '#/resultados'), new.tirou));
     elsif new.status = 'jogando' then
-      perform ao_bot.enviar(ao_bot.embed(
+      perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
         format('🎮 %s começou %s', quem, new.jogo),
-        format('Jogo escolhido por **%s**. Boa sorte!', de), 16765503, '#/progresso'));
+        format('Jogo escolhido por **%s**. Boa sorte!', de), 16765503, '#/progresso'), new.tirou));
     elsif new.status = 'desistiu' then
-      perform ao_bot.enviar(ao_bot.embed(
+      perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
         format('🏳️ %s desistiu de %s', quem, new.jogo),
-        format('Fica para a próxima… (escolhido por **%s**)', de), 16734810, '#/progresso'));
+        format('Fica para a próxima… (escolhido por **%s**)', de), 16734810, '#/progresso'), new.tirou));
     end if;
 
     -- 🔗 corrente completa: todo mundo da edição zerou (no prazo ou depois)
