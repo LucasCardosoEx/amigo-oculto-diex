@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206c";
+const VERSAO = "20261206d";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1160,7 +1160,9 @@ async function encerrar() {
     )
   ) {
     location.hash = "#/revelacao";
-    carregar();
+    const ano = edicao.ano;
+    await carregar();
+    publicarCapas(ano, pares);
   }
 }
 
@@ -1442,6 +1444,83 @@ async function baixarRelatorio(b, ed = edicao, todos = pares) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// ---------------------------------------------------------------------
+//  Discord (admin): capas públicas e "Postar relatório"
+//  Depois da revelação, o admin copia as capas para a pasta pública
+//  "ao-publico" (para o aviso de "zerou" mostrar a capa) e pode postar a
+//  imagem do relatório no canal. Antes da revelação o banco recusa.
+// ---------------------------------------------------------------------
+const PUBLICO = "ao-publico";
+const capasPublicadas = new Set(); // anos já conferidos nesta aba
+
+async function publicarCapas(ano, lista) {
+  if (!souAdmin || capasPublicadas.has(ano)) return;
+  capasPublicadas.add(ano);
+  try {
+    const { data: ja } = await sb.storage.from(PUBLICO).list(`${ano}/capas`, { limit: 200 });
+    const existe = new Set((ja || []).map((f) => f.name.replace(/\.[a-z]+$/, "")));
+    for (const p of lista) {
+      if (!p.capa || existe.has(p.tirou)) continue;
+      const ext = p.capa.endsWith(".jpg") ? "jpg" : "webp";
+      const { data: arq, error } = await sb.storage.from(BUCKET).download(p.capa);
+      if (error || !arq) continue;
+      await sb.storage.from(PUBLICO).upload(`${ano}/capas/${p.tirou}.${ext}`, arq, {
+        contentType: ext === "jpg" ? "image/jpeg" : "image/webp",
+        cacheControl: "31536000",
+        upsert: false,
+      });
+    }
+  } catch (e) {
+    console.error(e);
+    capasPublicadas.delete(ano); // tenta de novo na próxima vez
+  }
+}
+
+async function postarRelatorio(b, ed = edicao, todos = pares) {
+  if (
+    !(await pergunta(
+      `Postar o relatório de ${ed.ano} no Discord?`,
+      "A imagem dos resultados vai para o canal de avisos.",
+      { ok: "Postar", icone: "📸" },
+    ))
+  )
+    return;
+  b.disabled = true;
+  b.textContent = "Postando…";
+  try {
+    let blob;
+    try {
+      blob = await gerarRelatorio(true, ed, todos);
+    } catch {
+      blob = await gerarRelatorio(false, ed, todos);
+    }
+    const caminho = `${ed.ano}/relatorio-${crypto.randomUUID()}.png`;
+    const up = await sb.storage.from(PUBLICO).upload(caminho, blob, {
+      contentType: "image/png",
+      cacheControl: "31536000",
+      upsert: false,
+    });
+    if (up.error) throw up.error;
+    const ok = await chamar("ao_postar_relatorio", { p_ano: ed.ano, p_caminho: caminho }, "Relatório postado no Discord! 📸");
+    if (ok) som("confirmar");
+  } catch (e) {
+    console.error(e);
+    toast(
+      /bucket|not found|policy/i.test((e && e.message) || "")
+        ? "Rode o discord.sql de novo no Supabase para liberar o envio."
+        : "Não deu para postar o relatório.",
+      true,
+    );
+  }
+  b.disabled = false;
+  b.textContent = "Postar no Discord";
+}
+
+function botaoPostar(ed, todos) {
+  const b = semSom(botao("Postar no Discord", "discord", () => postarRelatorio(b, ed, todos)));
+  return b;
 }
 
 // ---------------------------------------------------------------------
@@ -2559,6 +2638,10 @@ function viewResultados() {
   const acoes = el("div", "acoes centro");
   const b = botao("Baixar como imagem", "primario", () => baixarRelatorio(b, ed, lista));
   acoes.append(b);
+  if (souAdmin) {
+    acoes.append(botaoPostar(ed, lista));
+    publicarCapas(ed.ano, lista);
+  }
   app.append(acoes);
 }
 
@@ -2680,7 +2763,8 @@ function viewAdmin() {
     if (edicao.fase === "encerrado") {
       const acoes = el("div", "acoes");
       const bRel = botao("Baixar relatório (imagem)", "primario", () => baixarRelatorio(bRel));
-      acoes.append(bRel);
+      acoes.append(bRel, botaoPostar(edicao, pares));
+      publicarCapas(edicao.ano, pares);
       c.append(acoes, el("p", "hint", "Edição encerrada. Para começar outra, use \"Abrir nova edição\" abaixo."));
     }
     app.append(c);

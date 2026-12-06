@@ -12,6 +12,9 @@
 --   • Depois da revelação: quem começou, zerou (🥇 primeiro, ⚡ speedrun),
 --     zerou depois do prazo ou desistiu
 --   • Prazo para zerar: lembretes com 30, 7 e 1 dia, e o resumo final
+--   • Resumo mensal (todo dia 1º), "corrente completa", aniversário da edição
+--     e aviso 1 hora antes do sorteio
+--   • Capa do jogo no aviso de "zerou" e o relatório em imagem (botão do admin)
 --
 --  Pode rodar de novo quantas vezes quiser (não apaga nada).
 --
@@ -61,6 +64,10 @@ create table if not exists ao_bot.enviados (
 );
 
 -- RLS ligado e sem regras: ninguém de fora lê nada (as funções do bot rodam como dono)
+alter table ao_bot.ajustes add column if not exists supabase_url text;
+update ao_bot.ajustes set supabase_url = 'https://rydvehgbtjnfbrxffamu.supabase.co'
+ where supabase_url is null;
+
 alter table ao_bot.ajustes  enable row level security;
 alter table ao_bot.enviados enable row level security;
 
@@ -101,6 +108,21 @@ begin
     'color', cor,
     'description', left(texto, 4000))));
 end $$;
+
+-- link público de um arquivo da pasta ao-publico
+create or replace function ao_bot.link_publico(caminho text) returns text
+language sql stable security definer set search_path = ao_bot as $$
+  select supabase_url || '/storage/v1/object/public/ao-publico/' || caminho
+    from ao_bot.ajustes where id = 1;
+$$;
+
+-- capa publicada (pelo admin, depois da revelação) de quem recebeu o jogo
+create or replace function ao_bot.capa_publica(p_ano int, p_tirou uuid) returns text
+language sql stable security definer set search_path = public, ao_bot, storage as $$
+  select ao_bot.link_publico(name) from storage.objects
+   where bucket_id = 'ao-publico' and name like p_ano || '/capas/' || p_tirou || '.%'
+   limit 1;
+$$;
 
 -- ---------------------------------------------------------------------
 --  Envia uma mensagem pelo webhook
@@ -266,6 +288,8 @@ declare
   zeraram int;
   total   int;
   extra   text := '';
+  msg     jsonb;
+  capa    text;
 begin
   begin
     if new.status is not distinct from old.status or new.jogo is null then return null; end if;
@@ -290,11 +314,16 @@ begin
       if e.encerrado_em is not null and now() - e.encerrado_em < interval '24 hours' then
         extra := extra || E'\n⚡ **Speedrunner:** zerou em menos de 24 horas!';
       end if;
-      perform ao_bot.enviar(ao_bot.embed(
+      msg := ao_bot.embed(
         format('🏆 %s zerou %s!', quem, new.jogo),
         format('Jogo escolhido por **%s**.', de) || extra
           || format(E'\n\n📊 Já zeraram: **%s de %s**', zeraram, total),
-        3923332, '#/progresso'));
+        3923332, '#/progresso');
+      capa := ao_bot.capa_publica(new.ano, new.tirou);
+      if capa is not null then
+        msg := jsonb_set(msg, '{embeds,0,thumbnail}', jsonb_build_object('url', capa));
+      end if;
+      perform ao_bot.enviar(msg);
     elsif new.status = 'atrasado' then
       perform ao_bot.enviar(ao_bot.embed(
         format('🟣 %s zerou %s depois do prazo', quem, new.jogo),
@@ -307,6 +336,16 @@ begin
       perform ao_bot.enviar(ao_bot.embed(
         format('🏳️ %s desistiu de %s', quem, new.jogo),
         format('Fica para a próxima… (escolhido por **%s**)', de), 16734810, '#/progresso'));
+    end if;
+
+    -- 🔗 corrente completa: todo mundo da edição zerou (no prazo ou depois)
+    if new.status in ('zerado', 'atrasado') and total > 0
+       and not exists (select 1 from public.ao_pares
+                        where ano = new.ano and (jogo is null or status not in ('zerado', 'atrasado')))
+       and ao_bot.primeira_vez('corrente-' || new.ano) then
+      perform ao_bot.enviar(ao_bot.embed('🔗 Corrente completa!',
+        format('Todos os **%s** participantes zeraram o jogo que receberam. Edição %s fechada com chave de ouro! 🏆',
+               total, new.ano), 16762189, '#/resultados'));
     end if;
   exception when others then
     raise warning 'Discord: %', sqlerrm;
@@ -331,6 +370,18 @@ begin
   select * into e from public.ao_edicoes order by ano desc limit 1;
   if e is null then return; end if;
   select count(*) into n from public.ao_participantes where ano = e.ano;
+
+  -- 🎲 1 hora antes do sorteio (confere a cada 15 min)
+  if e.fase = 'inscricao' and e.sorteio_em is not null
+     and e.sorteio_em - now() between interval '0 minutes' and interval '62 minutes'
+     and ao_bot.primeira_vez('sorteio-1h-' || e.ano || '-' || e.sorteio_em) then
+    perform ao_bot.enviar(ao_bot.embed('🎲 O sorteio é daqui a pouco!',
+      format('Hoje às **%s**. Já são **%s participantes**.',
+             to_char(e.sorteio_em at time zone 'America/Sao_Paulo', 'FMHH24') || 'h'
+               || case when extract(minute from e.sorteio_em at time zone 'America/Sao_Paulo') = 0 then ''
+                       else to_char(e.sorteio_em at time zone 'America/Sao_Paulo', 'MI') end, n)
+        || E'\nBora todo mundo na call para ver quem tirou quem? 🎤', 16732013));
+  end if;
 
   if e.fase = 'inscricao' and e.inscricao_ate is not null and now() >= e.inscricao_ate
      and ao_bot.primeira_vez('insc-fechou-' || e.ano || '-' || e.inscricao_ate) then
@@ -372,10 +423,44 @@ declare
   hoje  date := (now() at time zone 'America/Sao_Paulo')::date;
   dias  int;
   texto text;
+  zeraram int;
+  total   int;
 begin
+  -- 🕰️ aniversário: edições reveladas há exatamente 1 ano
+  for e in select * from public.ao_edicoes
+            where fase = 'encerrado' and encerrado_em is not null
+              and (encerrado_em at time zone 'America/Sao_Paulo')::date = hoje - interval '1 year' loop
+    if ao_bot.primeira_vez('aniversario-' || e.ano) then
+      select string_agg(format('🎁 %s recebeu **%s** de %s', ao_bot.nick(tirou), jogo, ao_bot.nick(quem)),
+                        E'\n' order by ordem)
+        into texto from public.ao_pares where ano = e.ano and jogo is not null;
+      perform ao_bot.enviar(ao_bot.embed(
+        format('🕰️ Há um ano no Amigo Oculto DiEx %s…', e.ano),
+        coalesce(texto, '') || E'\n\nQuem aí ainda lembra? 👀', 11832575, '#/resultados'));
+    end if;
+  end loop;
+
   select * into e from public.ao_edicoes where fase = 'encerrado' order by ano desc limit 1;
   if e is null then return; end if;
   dias := e.prazo - hoje;
+
+  -- 📆 resumo mensal (dia 1º), enquanto o prazo corre e se a revelação não foi nos últimos 7 dias
+  if extract(day from hoje) = 1 and dias > 0
+     and (e.encerrado_em is null or now() - e.encerrado_em > interval '7 days')
+     and ao_bot.primeira_vez(format('mensal-%s-%s', e.ano, to_char(hoje, 'YYYY-MM'))) then
+    select count(*) filter (where status in ('zerado', 'atrasado')), count(*)
+      into zeraram, total from public.ao_pares where ano = e.ano and jogo is not null;
+    texto := concat_ws(E'\n',
+      format('🏆 Zeraram: **%s de %s** %s', zeraram, total,
+             repeat('▰', least(zeraram, 20)) || repeat('▱', least(greatest(total - zeraram, 0), 20))),
+      '🎮 Jogando: ' || ao_bot.lista_status(e.ano, array['jogando']),
+      '⏳ Ainda não começaram: ' || ao_bot.lista_status(e.ano, array['nao_comecou']));
+    perform ao_bot.enviar(ao_bot.embed(
+      format('📆 Amigo Oculto em %s',
+             (array['janeiro','fevereiro','março','abril','maio','junho','julho','agosto',
+                    'setembro','outubro','novembro','dezembro'])[extract(month from hoje - 1)::int]),
+      texto || format(E'\n\nFaltam **%s dias** para o fim do prazo.', dias), 5793266, '#/progresso'));
+  end if;
 
   if dias in (30, 7, 1, 0) and ao_bot.primeira_vez(format('prazo-%s-%s', e.ano, dias)) then
     texto := concat_ws(E'\n',
@@ -404,6 +489,65 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+--  Pasta pública "ao-publico": capas e relatório, só depois da revelação.
+--  Só o admin envia (pelo site). Qualquer um com o link vê (o Discord precisa).
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('ao-publico', 'ao-publico', true, 5242880, array['image/png', 'image/webp', 'image/jpeg'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+create or replace function public.ao_pode_publicar(nome text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v_ano int := public.ao_ano_do_arquivo(nome);
+begin
+  return public.eh_admin() and v_ano is not null
+     and public.ao_fase(v_ano) = 'encerrado'
+     and nome ~ ('^' || v_ano || '/(capas/[0-9a-f-]{36}\.(webp|jpg)|relatorio-[a-z0-9-]{8,64}\.png)$');
+end;
+$$;
+revoke execute on function public.ao_pode_publicar(text) from public, anon;
+grant execute on function public.ao_pode_publicar(text) to authenticated;
+
+drop policy if exists "ao publico envia" on storage.objects;
+drop policy if exists "ao publico ve"    on storage.objects;
+drop policy if exists "ao publico apaga" on storage.objects;
+create policy "ao publico envia" on storage.objects for insert to authenticated
+  with check (bucket_id = 'ao-publico' and public.ao_pode_publicar(name));
+create policy "ao publico ve" on storage.objects for select
+  using (bucket_id = 'ao-publico');
+create policy "ao publico apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'ao-publico' and public.eh_admin());
+
+-- Botão "Postar no Discord" (admin): posta a imagem do relatório já enviada
+create or replace function public.ao_postar_relatorio(p_ano int, p_caminho text)
+returns text language plpgsql security definer set search_path = public, ao_bot as $$
+declare
+  aj ao_bot.ajustes;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  if public.ao_fase(p_ano) is distinct from 'encerrado' then
+    raise exception 'O relatório só pode ser postado depois da revelação.';
+  end if;
+  if p_caminho !~ ('^' || p_ano || '/relatorio-[a-z0-9-]{8,64}\.png$')
+     or not exists (select 1 from storage.objects where bucket_id = 'ao-publico' and name = p_caminho) then
+    raise exception 'Imagem do relatório não encontrada.';
+  end if;
+  select * into aj from ao_bot.ajustes where id = 1;
+  if aj is null or not aj.ligado then raise exception 'Os avisos do Discord estão desligados.'; end if;
+  perform ao_bot.enviar(jsonb_set(
+    ao_bot.embed(format('📸 Resultados Amigo Oculto DiEx %s', p_ano),
+      'Como cada um está no desafio deste ano.', 16732013, '#/resultados'),
+    '{embeds,0,image}', jsonb_build_object('url', ao_bot.link_publico(p_caminho))));
+  return 'Relatório postado no Discord.';
+end;
+$$;
+revoke execute on function public.ao_postar_relatorio(int, text) from public, anon;
+grant execute on function public.ao_postar_relatorio(int, text) to authenticated;
+
+-- ---------------------------------------------------------------------
 --  Mensagem de teste
 -- ---------------------------------------------------------------------
 create or replace function ao_bot.testar() returns text
@@ -425,11 +569,12 @@ exception when undefined_object then null; end $$;
 -- ---------------------------------------------------------------------
 --  Agendamentos (horário do servidor é UTC: 15h UTC = 12h de Brasília)
 -- ---------------------------------------------------------------------
-select cron.schedule('ao-verificar', '5 * * * *', 'select ao_bot.verificar()');
+select cron.schedule('ao-verificar', '*/15 * * * *', 'select ao_bot.verificar()');
 select cron.schedule('ao-diario', '0 15 * * *', 'select ao_bot.diario()');
 
 -- Conferência
 select
   (select count(*) from vault.secrets where name = 'ao_discord_webhook') as webhook_configurado,
   (select count(*) from cron.job where jobname like 'ao-%') as agendamentos,
-  (select count(*) from pg_trigger where tgname in ('ao_bot_edicao', 'ao_bot_status', 'ao_bot_inscricao')) as gatilhos;
+  (select count(*) from pg_trigger where tgname in ('ao_bot_edicao', 'ao_bot_status', 'ao_bot_inscricao')) as gatilhos,
+  (select count(*) from storage.buckets where id = 'ao-publico' and public) as pasta_publica;
