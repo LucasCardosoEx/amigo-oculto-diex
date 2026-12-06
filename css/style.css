@@ -1533,3 +1533,5 @@ button.print:hover { border-color: var(--ouro); }
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
 }
 .janela.foto .fechar-foto { position: fixed; top: 14px; right: 14px; }
+.aw-icone { width: 22px; height: 22px; border-radius: 6px; display: block; flex: none; }
+img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
