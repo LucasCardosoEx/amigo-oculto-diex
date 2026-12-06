@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206f";
+const VERSAO = "20261206g";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -2186,7 +2186,8 @@ function listaSugestoes(lista, editavel) {
       const lapis = botao("✏️", "icone-x icone-lapis", () => abrirEdicaoSugestao(s));
       lapis.setAttribute("aria-label", "Editar " + s.titulo);
       lapis.title = "Editar";
-      const x = botao("×", "icone-x", () => apagarSugestao(s.id));
+      // remover toca o som de cancelar (e não o de confirmar)
+      const x = semSom(botao("×", "icone-x", () => (som("cancelar"), apagarSugestao(s.id))));
       x.setAttribute("aria-label", "Remover " + s.titulo);
       x.title = "Remover";
       li.append(lapis, x);
