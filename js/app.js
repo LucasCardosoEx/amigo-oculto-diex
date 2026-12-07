@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206j";
+const VERSAO = "20261206k";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1061,16 +1061,16 @@ async function mudarStatus(status) {
 
 // ----- Abrir o presente (primeira vez que vê quem tirou) -----
 // Modo discreto: esconde quem você tirou e o jogo (para chamada com tela compartilhada)
-let espiando = false; // mostrou só agora; volta a esconder ao recarregar ou trocar de página
 function discreto() {
-  return lerLocal("ao_discreto") === "1" && !espiando;
+  return lerLocal("ao_discreto") === "1";
 }
 function botaoDiscreto() {
   const b = botao("🙈 Ocultar", "ghost pequeno botao-discreto", () => {
     gravarLocal("ao_discreto", "1");
-    espiando = false;
     render(true);
   });
+  b.replaceChildren("🙈", el("span", "rotulo", " Ocultar"));
+  b.setAttribute("aria-label", "Ocultar quem você tirou");
   b.title = "Esconde quem você tirou e o seu jogo até você pedir para mostrar";
   return b;
 }
@@ -1964,17 +1964,13 @@ function cartaoSorteio() {
   // Oculto: só um aviso e o botão para mostrar
   if (discreto()) {
     c.classList.add("fechado", "oculto");
-    const mostrar = botao("👀 Mostrar", "primario", () => {
-      espiando = true;
-      render(true);
-    });
-    const sempre = botao("Parar de ocultar", "ghost", () => {
-      gravarLocal("ao_discreto", "0");
-      espiando = false;
-      render(true);
-    });
     const acoes = el("div", "acoes centro");
-    acoes.append(mostrar, sempre);
+    acoes.append(
+      botao("👀 Mostrar", "primario", () => {
+        gravarLocal("ao_discreto", "0");
+        render(true);
+      }),
+    );
     c.append(
       el("div", "caixa-presente", "🙈"),
       el("h2", null, "Sorteio oculto"),
@@ -1995,8 +1991,8 @@ function cartaoSorteio() {
   topo.append(avatar(meu.tirou, "enorme"));
   const txt = el("div");
   txt.append(el("p", "eyebrow", "Você tirou"), el("h2", "tirou-nome", perfil(meu.tirou).nick));
-  txt.append(botaoDiscreto());
   topo.append(txt);
+  c.append(botaoDiscreto());
   c.append(topo);
 
   const corpo = el("div", "sorteio-corpo");
@@ -3235,7 +3231,6 @@ document.addEventListener("focusout", () =>
 );
 
 window.addEventListener("hashchange", () => {
-  espiando = false; // trocou de página: o modo discreto volta a esconder
   render(true);
   window.scrollTo(0, 0);
 });
