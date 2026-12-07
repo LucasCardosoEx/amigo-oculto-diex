@@ -261,6 +261,17 @@ declare
   perfil text;
 begin
   begin
+    if public.ao_fase(new.ano) = 'sorteado' then
+      if ao_bot.primeira_vez(format('inscricao-%s-%s', new.ano, new.user_id)) then
+        perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
+          format('🧩 %s entrou atrasado no Amigo Oculto!', ao_bot.nick(new.user_id)),
+          'Foi encaixado na corrente sem refazer o sorteio: só uma pessoa, que ainda não '
+            || 'tinha escolhido o jogo, teve o amigo oculto trocado (ela vê o aviso no site). '
+            || 'Dá para montar sugestões para quem entrou.',
+          16732013, '#/sugestoes'), new.user_id));
+      end if;
+      return null;
+    end if;
     if public.ao_fase(new.ano) is distinct from 'inscricao' then return null; end if;
     -- cada pessoa só é anunciada uma vez por edição (cancelar e voltar não repete)
     if not ao_bot.primeira_vez(format('inscricao-%s-%s', new.ano, new.user_id)) then return null; end if;

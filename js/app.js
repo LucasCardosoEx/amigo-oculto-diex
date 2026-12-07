@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206k";
+const VERSAO = "20261207a";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -22,6 +22,7 @@ let edicao = null; // { ano, fase, prazo, escolheram, versao, ... }
 let participantes = [];
 let pares = []; // antes de encerrar: só a sua linha; depois: todas
 let sugestoes = []; // antes de encerrar: só as suas; depois: todas
+let pedidosEntrada = []; // pedidos de quem chegou depois do sorteio (o seu, ou todos para o admin)
 let contagem = null; // { participantes, escolheram }
 let souAdmin = false;
 let carregou = false;
@@ -131,9 +132,9 @@ function semSom(e) {
 }
 
 // Botão "Cancelar" de formulário: toca o som de cancelar (e não o de confirmar)
-function botaoCancelar(acao) {
+function botaoCancelar(acao, texto = "Cancelar", classe = "ghost") {
   return semSom(
-    botao("Cancelar", "ghost", () => {
+    botao(texto, classe, () => {
       som("cancelar");
       acao();
     }),
@@ -602,12 +603,19 @@ async function buscarEdicao() {
 
 // Pares com os campos novos (comentário, prints e pasta da capa); sem eles se o setup for antigo
 let paresNovos = true;
+let paresTroca = true; // coluna trocado_em (encaixe de quem entrou atrasado)
 async function buscarPares(ano, extra = "") {
   const base = `quem,tirou,ordem,jogo,capa,${extra}status,status_em`;
   const q = (cols) => sb.from("ao_pares").select(cols).eq("ano", ano).order("ordem");
+  const faltaColuna = (r) => r.error && /column|42703/i.test(r.error.message + r.error.code);
   if (paresNovos) {
+    if (paresTroca) {
+      const r = await q(base + ",nota,prints,capa_pasta,trocado_em");
+      if (!faltaColuna(r)) return r;
+      paresTroca = false;
+    }
     const r = await q(base + ",nota,prints,capa_pasta");
-    if (!r.error || !/column|42703/i.test(r.error.message + r.error.code)) return r;
+    if (!faltaColuna(r)) return r;
     paresNovos = false;
   }
   return q(base);
@@ -671,7 +679,8 @@ async function carregarTudo() {
   let np = [],
     npr = [],
     nsg = [],
-    nct = null;
+    nct = null,
+    nped = [];
 
   if (novaEdicao) {
     const ano = novaEdicao.ano;
@@ -694,7 +703,13 @@ async function carregarTudo() {
       if (novaEdicao.escolheram == null)
         pedidos.push(sb.rpc("ao_contagem", { p_ano: ano }));
     }
+    const pedEntrada =
+      session && novaEdicao.fase === "sorteado"
+        ? sb.from("ao_pedidos").select("user_id,plataformas,gosta,evita,pedido_em").eq("ano", ano).order("pedido_em")
+        : null;
     const [p, pr, sg, ct] = await Promise.all(pedidos);
+    const pe = pedEntrada ? await pedEntrada : null;
+    nped = pe && !pe.error ? pe.data || [] : [];
     if (p.error) console.error(p.error);
     np = p.data || [];
     if (pr) npr = pr.data || [];
@@ -709,6 +724,7 @@ async function carregarTudo() {
     // nicks e fotos só de quem aparece na edição e ainda não está guardado
     const ids = new Set(np.map((x) => x.user_id));
     npr.forEach((x) => (ids.add(x.quem), ids.add(x.tirou)));
+    nped.forEach((x) => ids.add(x.user_id));
     const faltam = [...ids].filter((id) => !perfis[id]);
     if (faltam.length) {
       const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
@@ -728,6 +744,7 @@ async function carregarTudo() {
   participantes = np;
   pares = npr;
   sugestoes = nsg;
+  pedidosEntrada = nped;
   contagem = nct;
   carregou = true;
   ultimaVersao = edicao ? `${edicao.fase}:${edicao.versao ?? ""}` : "";
@@ -1076,7 +1093,9 @@ function botaoDiscreto() {
 }
 
 function chavePresente() {
-  return `ao_abriu_${edicao.ano}_${meuId()}`;
+  const meu = pares.find((p) => p.quem === meuId());
+  const troca = meu && meu.trocado_em ? "_" + meu.trocado_em : "";
+  return `ao_abriu_${edicao.ano}_${meuId()}${troca}`;
 }
 function abrirPresente() {
   gravarLocal(chavePresente(), "1");
@@ -1874,8 +1893,7 @@ function viewInicio() {
     else if (session) app.append(avisoFechado("🔒", "Inscrições encerradas", "Essa edição já fechou. Fica para a próxima! Você ainda pode acompanhar tudo por aqui."));
   } else if (edicao.fase === "sorteado") {
     if (session && participo()) app.append(cartaoSorteio());
-    else if (session)
-      app.append(el("p", "cartao hint", "Você não entrou nesta edição. Fica para a próxima!"));
+    else if (session) app.append(cartaoEntrarAtrasado());
     app.append(barraContagem());
   } else {
     if (ultimoDia()) app.append(faixaUltimoDia());
@@ -1892,6 +1910,67 @@ function viewInicio() {
     sec.append(grade);
   }
   app.append(sec);
+}
+
+// Chegou depois do sorteio: pede para entrar e o admin encaixa na corrente
+function cartaoEntrarAtrasado() {
+  const meu = pedidosEntrada.find((p) => p.user_id === meuId());
+  if (meu) {
+    const c = avisoFechado(
+      "⏳",
+      "Pedido enviado",
+      "O admin vai ver o seu pedido. Quando ele aprovar, você entra na corrente e o seu amigo oculto aparece aqui.",
+    );
+    const acoes = el("div", "acoes centro");
+    acoes.append(
+      botaoCancelar(async () => {
+        if (await chamar("ao_cancelar_pedido", { p_ano: edicao.ano }, "Pedido cancelado.")) carregar();
+      }, "Cancelar pedido"),
+    );
+    c.append(acoes);
+    return c;
+  }
+  const c = el("section", "cartao destaque presente");
+  c.append(
+    el("h2", null, "Chegou atrasado?"),
+    el(
+      "p",
+      "hint",
+      "O sorteio já saiu, mas ainda dá para entrar: peça aqui e o admin te encaixa na corrente, sem refazer o sorteio. Tudo opcional e livre.",
+    ),
+  );
+  const f = el("form", "form-perfil");
+  f.noValidate = true;
+  [
+    ["plataformas", "Onde você joga", "Ex.: PC, PS5, Switch", 200, false],
+    ["gosta", "Do que você curte", "Ex.: RPG, metroidvania, jogos curtos", 400, true],
+    ["evita", "O que você não quer", "Ex.: terror, jogo online, já zerei Elden Ring", 400, true],
+  ].forEach(([nome, rotulo, dica, max, grande]) => {
+    const l = el("label", "campo");
+    const i = el(grande ? "textarea" : "input");
+    i.name = nome;
+    i.maxLength = max;
+    i.placeholder = dica;
+    if (grande) i.rows = 2;
+    l.append(el("span", null, rotulo), i);
+    f.append(l);
+  });
+  const acoes = el("div", "acoes");
+  const ok = botao("Pedir para entrar", "primario");
+  ok.type = "submit";
+  acoes.append(ok);
+  f.append(acoes);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const r = await chamar(
+      "ao_pedir_entrada",
+      { p_ano: edicao.ano, p_plataformas: f.plataformas.value, p_gosta: f.gosta.value, p_evita: f.evita.value },
+      "Pedido enviado! Agora é com o admin.",
+    );
+    if (r) carregar();
+  };
+  c.append(f);
+  return c;
 }
 
 function avisoFechado(icone, titulo, texto) {
@@ -1952,10 +2031,17 @@ function cartaoSorteio() {
   // Primeira vez: um presente fechado para abrir (com som e confete)
   if (!meu.jogo && lerLocal(chavePresente()) !== "1") {
     c.classList.add("fechado");
+    const trocou = !!meu.trocado_em;
     c.append(
       el("div", "caixa-presente", "🎁"),
-      el("h2", null, "Seu amigo oculto chegou"),
-      el("p", "hint", "Abra quando ninguém estiver olhando a sua tela 👀"),
+      el("h2", null, trocou ? "Seu amigo oculto mudou!" : "Seu amigo oculto chegou"),
+      el(
+        "p",
+        "hint",
+        trocou
+          ? "Alguém entrou atrasado e foi encaixado na corrente logo depois de você. Agora você tirou outra pessoa. Abra quando ninguém estiver olhando 👀"
+          : "Abra quando ninguém estiver olhando a sua tela 👀",
+      ),
       semSom(botao("Abrir o presente", "primario grande", abrirPresente)),
     );
     return c;
@@ -2986,6 +3072,53 @@ function cartaoDatas() {
   return c;
 }
 
+// Pedidos de quem chegou depois do sorteio
+function painelPedidos() {
+  const box = el("div", "pedidos-entrada");
+  box.append(el("h3", "mini", `Pedidos para entrar atrasado (${pedidosEntrada.length})`));
+  if (!pedidosEntrada.length) {
+    box.append(el("p", "hint", "Ninguém pediu. Quem chegar atrasado pede pela página inicial."));
+    return box;
+  }
+  const ul = el("ul", "lista-admin");
+  pedidosEntrada.forEach((p) => {
+    const li = el("li");
+    li.append(pessoa(p.user_id));
+    const bts = el("span", "pedido-botoes");
+    li.append(bts);
+    bts.append(
+      botao("Encaixar", "primario", () => encaixar(p.user_id)),
+      botaoCancelar(async () => {
+        if (await chamar("ao_recusar_pedido", { p_ano: edicao.ano, p_user: p.user_id }, "Pedido recusado.")) carregar();
+      }, "Recusar", "ghost perigo"),
+    );
+    ul.append(li);
+  });
+  box.append(
+    ul,
+    el(
+      "p",
+      "hint",
+      "Encaixar sorteia uma pessoa que ainda não escolheu o jogo: ela passa a ter tirado quem entrou, e quem entrou fica com quem era dela. Ninguém perde um jogo já escolhido, e nem você fica sabendo quem foi.",
+    ),
+  );
+  return box;
+}
+
+async function encaixar(id) {
+  const nick = perfil(id).nick;
+  const ok = await pergunta(
+    `Encaixar ${nick}?`,
+    "Uma pessoa sorteada entre quem ainda não escolheu o jogo vai ter o amigo oculto trocado (ela vê o aviso no site). Não dá para desfazer.",
+    { ok: "Encaixar", icone: "🧩" },
+  );
+  if (!ok) return;
+  if (await chamar("ao_encaixar", { p_ano: edicao.ano, p_user: id }, `${nick} entrou na corrente! 🧩`)) {
+    som("confirmar");
+    carregar();
+  }
+}
+
 function viewAdmin() {
   const app = $("#app");
   if (!souAdmin) {
@@ -3039,6 +3172,7 @@ function viewAdmin() {
       if (contagem && contagem.escolheram === 0)
         acoes.append(botao("Desfazer sorteio", "ghost perigo", desfazerSorteio));
       c.append(acoes, barraContagem());
+      c.append(painelPedidos());
     }
 
     if (edicao.fase === "encerrado") {

@@ -845,6 +845,123 @@ grant execute on function public.ao_fase(int), public.ao_participa(int, uuid) to
 revoke execute on function public.preencher_perfil_do_discord() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------
+-- 6f) Entrada atrasada (depois do sorteio): a pessoa pede, o admin aprova
+--   e ela é ENCAIXADA na corrente sem refazer o sorteio:
+--     ... → X → Y → ...   vira   ... → X → Novo → Y → ...
+--   X é sorteado ao acaso entre quem ainda NÃO escolheu o jogo, então
+--   nenhum jogo confirmado se perde. A função não devolve nada: nem o
+--   admin fica sabendo quem foi mexido. Só X percebe (o aviso aparece pra ele).
+-- ---------------------------------------------------------------------
+create table if not exists public.ao_pedidos (
+  ano         int  not null references public.ao_edicoes(ano) on delete cascade,
+  user_id     uuid not null references public.perfis(id) on delete cascade,
+  plataformas text not null default '' check (char_length(plataformas) <= 200),
+  gosta       text not null default '' check (char_length(gosta) <= 400),
+  evita       text not null default '' check (char_length(evita) <= 400),
+  pedido_em   timestamptz not null default now(),
+  primary key (ano, user_id)
+);
+alter table public.ao_pedidos enable row level security;
+drop policy if exists "pedido proprio ou admin" on public.ao_pedidos;
+create policy "pedido proprio ou admin" on public.ao_pedidos
+  for select to authenticated using (user_id = auth.uid() or public.eh_admin());
+revoke all on public.ao_pedidos from anon, authenticated;
+grant select on public.ao_pedidos to authenticated;
+
+-- quando o amigo oculto de alguém mudou por causa de um encaixe
+alter table public.ao_pares add column if not exists trocado_em timestamptz;
+
+create or replace function public.ao_pedir_entrada(
+  p_ano int, p_plataformas text, p_gosta text, p_evita text)
+returns void language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid();
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  perform 1 from public.ao_edicoes where ano = p_ano for share;
+  if public.ao_fase(p_ano) is distinct from 'sorteado' then
+    raise exception 'Agora não dá para pedir para entrar.';
+  end if;
+  if public.ao_participa(p_ano, eu) then raise exception 'Você já está participando.'; end if;
+  if not exists (select 1 from public.perfis where id = eu) then
+    raise exception 'Seu perfil ainda não foi criado. Recarregue a página.';
+  end if;
+  if char_length(coalesce(p_plataformas, '')) > 200
+     or char_length(coalesce(p_gosta, '')) > 400
+     or char_length(coalesce(p_evita, '')) > 400 then
+    raise exception 'Texto grande demais.';
+  end if;
+  insert into public.ao_pedidos (ano, user_id, plataformas, gosta, evita)
+  values (p_ano, eu, coalesce(public.ao_limpo(p_plataformas), ''),
+          coalesce(public.ao_limpo(p_gosta), ''), coalesce(public.ao_limpo(p_evita), ''))
+  on conflict (ano, user_id) do update
+     set plataformas = excluded.plataformas, gosta = excluded.gosta, evita = excluded.evita;
+  -- avisa os sites abertos (o admin vê o pedido na hora)
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_cancelar_pedido(p_ano int)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  delete from public.ao_pedidos where ano = p_ano and user_id = auth.uid();
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_recusar_pedido(p_ano int, p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  delete from public.ao_pedidos where ano = p_ano and user_id = p_user;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_encaixar(p_ano int, p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  ped public.ao_pedidos;
+  x   public.ao_pares;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  -- trava a edição: dois encaixes ao mesmo tempo não pegam o mesmo elo
+  perform 1 from public.ao_edicoes where ano = p_ano for update;
+  if public.ao_fase(p_ano) is distinct from 'sorteado' then
+    raise exception 'Só dá para encaixar depois do sorteio e antes da revelação.';
+  end if;
+  select * into ped from public.ao_pedidos where ano = p_ano and user_id = p_user;
+  if not found then raise exception 'Esse pedido não existe mais.'; end if;
+  if public.ao_participa(p_ano, p_user) then raise exception 'Essa pessoa já participa.'; end if;
+
+  -- elo sorteado ao acaso entre quem ainda não escolheu o jogo
+  select * into x from public.ao_pares
+   where ano = p_ano and jogo is null
+   order by random() limit 1
+   for update;
+  if not found then
+    raise exception 'Todo mundo já escolheu o jogo: não tem onde encaixar sem desfazer uma escolha.';
+  end if;
+
+  insert into public.ao_participantes (ano, user_id, plataformas, gosta, evita)
+  values (p_ano, p_user, ped.plataformas, ped.gosta, ped.evita);
+  -- abre espaço na ordem da revelação logo depois de X
+  update public.ao_pares set ordem = ordem + 1 where ano = p_ano and ordem > x.ordem;
+  -- X passa a ter tirado o novo; o novo fica com quem era de X
+  update public.ao_pares set tirou = p_user, trocado_em = now()
+   where ano = p_ano and quem = x.quem;
+  insert into public.ao_pares (ano, quem, tirou, ordem)
+  values (p_ano, p_user, x.tirou, x.ordem + 1);
+  delete from public.ao_pedidos where ano = p_ano and user_id = p_user;
+end;
+$$;
+
+revoke execute on function public.ao_pedir_entrada(int, text, text, text), public.ao_cancelar_pedido(int),
+  public.ao_recusar_pedido(int, uuid), public.ao_encaixar(int, uuid) from public, anon;
+grant execute on function public.ao_pedir_entrada(int, text, text, text), public.ao_cancelar_pedido(int),
+  public.ao_recusar_pedido(int, uuid), public.ao_encaixar(int, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin

@@ -1590,3 +1590,7 @@ img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
   .botao-discreto .rotulo { display: none; }
 }
 .sorteio.oculto .acoes { justify-content: center; flex-wrap: wrap; }
+
+/* pedidos de entrada atrasada (admin) */
+.pedidos-entrada { margin-top: 18px; }
+.pedido-botoes { display: flex; gap: 8px; margin-left: auto; }
