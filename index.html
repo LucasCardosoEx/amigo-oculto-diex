@@ -41,7 +41,7 @@
     <!-- fontes hospedadas no próprio site (sem Google Fonts) -->
     <link rel="preload" href="fonts/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="css/style.css?v=20261206g" />
+    <link rel="stylesheet" href="css/style.css?v=20261206h" />
   </head>
   <body>
     <!-- Tela de carregamento (some sozinha quando o site termina de carregar) -->
@@ -54,7 +54,7 @@
       <p class="carr-frase"></p>
       <div class="carr-barra" aria-hidden="true"><span></span></div>
     </div>
-    <script src="js/carregando.js?v=20261206g"></script>
+    <script src="js/carregando.js?v=20261206h"></script>
     <div class="pagina">
       <header class="topo">
         <a class="marca" href="#/"
@@ -153,6 +153,11 @@
         <h2 id="janela-titulo">Escolher o jogo</h2>
         <p class="hint" id="janela-para"></p>
 
+        <div class="campo" id="jogo-sugestoes" hidden>
+          <span>Puxar das suas sugestões</span>
+          <div class="sug-opcoes" id="sug-opcoes"></div>
+        </div>
+
         <label class="campo">
           <span>Nome do jogo</span>
           <input
@@ -165,8 +170,18 @@
           />
         </label>
 
+        <label class="campo">
+          <span>Comentário, trailer do jogo, etc. <small class="hint">(opcional)</small></span>
+          <textarea id="jogo-nota" maxlength="300" rows="2" placeholder="Ex.: Zera em ~20h. Trailer: https://youtu.be/…"></textarea>
+        </label>
+
+        <div class="campo" id="capa-dos-prints" hidden>
+          <span>Capa principal <small class="hint">(toque num print, ou envie outra imagem abaixo)</small></span>
+          <div class="prints-capa" id="prints-capa"></div>
+        </div>
+
         <div class="campo">
-          <span>Capa do jogo <b class="obrig">(obrigatória)</b></span>
+          <span id="capa-rotulo">Capa do jogo <b class="obrig">(obrigatória)</b></span>
           <div class="capa-escolha">
             <label class="capa-preview" id="capa-preview" for="jogo-capa">
               <span>Toque para escolher a imagem</span>
@@ -226,8 +241,8 @@
 
     <!-- biblioteca do Supabase hospedada no próprio site (v2.45.4), sem depender de CDN -->
     <script src="js/vendor/supabase.js?v=2.45.4"></script>
-    <script src="js/config.js?v=20261206g"></script>
-    <script src="js/app.js?v=20261206g"></script>
-    <script src="js/extras.js?v=20261206g"></script>
+    <script src="js/config.js?v=20261206h"></script>
+    <script src="js/app.js?v=20261206h"></script>
+    <script src="js/extras.js?v=20261206h"></script>
   </body>
 </html>

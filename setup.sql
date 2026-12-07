@@ -84,6 +84,14 @@ create index if not exists ao_sugestoes_por_autor on public.ao_sugestoes (ano, a
 alter table public.ao_edicoes add column if not exists inscricao_ate timestamptz;
 alter table public.ao_edicoes add column if not exists sorteio_em    timestamptz;
 alter table public.ao_edicoes add column if not exists escolha_ate   timestamptz;
+-- Jogo escolhido: comentário, prints (vindos da sugestão) e de qual pasta é a capa
+alter table public.ao_pares add column if not exists nota text not null default '';
+alter table public.ao_pares add column if not exists prints text[] not null default '{}';
+alter table public.ao_pares add column if not exists capa_pasta text not null default 'ao-capas';
+alter table public.ao_pares drop constraint if exists ao_pares_extras_check;
+alter table public.ao_pares add constraint ao_pares_extras_check check (
+  char_length(nota) <= 300 and cardinality(prints) <= 6 and capa_pasta in ('ao-capas', 'ao-prints'));
+
 -- Prints opcionais das sugestões (caminhos na pasta privada ao-prints), até 6
 alter table public.ao_sugestoes add column if not exists prints text[] not null default '{}';
 alter table public.ao_sugestoes drop constraint if exists ao_sugestoes_prints_max;
@@ -218,12 +226,21 @@ end;
 $$;
 
 -- Escolher o jogo para quem você tirou. Depois de confirmado, fica travado.
-create or replace function public.ao_escolher_jogo(p_ano int, p_jogo text, p_capa text)
+-- p_capa: uma capa enviada (pasta ao-capas) OU um dos seus prints (pasta ao-prints).
+-- p_nota e p_prints vêm, por exemplo, de uma sugestão sua (opcionais).
+drop function if exists public.ao_escolher_jogo(int, text, text);
+create or replace function public.ao_escolher_jogo(
+  p_ano int, p_jogo text, p_capa text, p_nota text default '', p_prints text[] default '{}')
 returns void language plpgsql security definer set search_path = public as $$
 declare
-  eu     uuid := auth.uid();
-  v_jogo text := public.ao_limpo(p_jogo);
-  n      int;
+  eu       uuid := auth.uid();
+  v_jogo   text := public.ao_limpo(p_jogo);
+  v_nota   text := coalesce(public.ao_limpo(p_nota), '');
+  v_prints text[] := coalesce(p_prints, '{}');
+  v_pasta  text;
+  padrao   text;
+  pr       text;
+  n        int;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
   if public.ao_fase(p_ano) is distinct from 'sorteado' then
@@ -235,15 +252,30 @@ begin
   if v_jogo is null or char_length(v_jogo) > 120 then
     raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
   end if;
-  if p_capa is null
-     or p_capa !~ ('^' || p_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg|png)$')
-     or not exists (select 1 from storage.objects
-                     where bucket_id = 'ao-capas' and name = p_capa) then
-    raise exception 'A capa do jogo é obrigatória.';
+  if char_length(v_nota) > 300 then raise exception 'Comentário grande demais.'; end if;
+  padrao := '^' || p_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg|png)$';
+
+  -- prints extras: até 6, seus, existentes
+  if cardinality(v_prints) > 6 then raise exception 'No máximo 6 prints.'; end if;
+  foreach pr in array v_prints loop
+    if pr !~ padrao or not exists (select 1 from storage.objects where bucket_id = 'ao-prints' and name = pr) then
+      raise exception 'Print inválido. Tente de novo.';
+    end if;
+  end loop;
+
+  -- capa principal: enviada agora (ao-capas) ou um dos seus prints (ao-prints)
+  if p_capa is not null and p_capa ~ padrao then
+    if exists (select 1 from storage.objects where bucket_id = 'ao-capas' and name = p_capa) then
+      v_pasta := 'ao-capas';
+    elsif exists (select 1 from storage.objects where bucket_id = 'ao-prints' and name = p_capa) then
+      v_pasta := 'ao-prints';
+    end if;
   end if;
+  if v_pasta is null then raise exception 'A capa do jogo é obrigatória.'; end if;
 
   update public.ao_pares
-     set jogo = v_jogo, capa = p_capa, escolhido_em = now()
+     set jogo = v_jogo, capa = p_capa, capa_pasta = v_pasta, nota = v_nota, prints = v_prints,
+         escolhido_em = now()
    where ano = p_ano and quem = eu and ao_pares.jogo is null;
   get diagnostics n = row_count;
   if n = 0 then raise exception 'Você já escolheu o jogo (ou não está neste sorteio).'; end if;
@@ -528,7 +560,7 @@ $$;
 -- Funções: ninguém anônimo chama; logado chama (cada uma confere o resto)
 revoke execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
-  public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
+  public.ao_escolher_jogo(int, text, text, text, text[]), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
   public.ao_editar_sugestao(bigint, text, text, text[]),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
@@ -540,7 +572,7 @@ revoke execute on function
   from public, anon;
 grant execute on function
   public.ao_salvar_inscricao(int, text, text, text), public.ao_sair(int),
-  public.ao_escolher_jogo(int, text, text), public.ao_mudar_status(int, text),
+  public.ao_escolher_jogo(int, text, text, text, text[]), public.ao_mudar_status(int, text),
   public.ao_sugerir(int, uuid, text, text, text[]), public.ao_apagar_sugestao(bigint),
   public.ao_editar_sugestao(bigint, text, text, text[]),
   public.ao_contagem(int), public.ao_criar_edicao(int, date),
@@ -664,7 +696,8 @@ begin
   return eu is not null
      and split_part(nome, '/', 2) = eu::text
      and public.ao_fase(public.ao_ano_do_arquivo(nome)) is distinct from 'encerrado'
-     and not exists (select 1 from public.ao_sugestoes where nome = any(prints));
+     and not exists (select 1 from public.ao_sugestoes where nome = any(prints))
+     and not exists (select 1 from public.ao_pares where capa = nome or nome = any(prints));
 end;
 $$;
 

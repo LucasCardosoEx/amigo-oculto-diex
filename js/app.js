@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206g";
+const VERSAO = "20261206h";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -461,6 +461,58 @@ async function prepararPrint(arquivo) {
   return blob;
 }
 
+// Texto com links https clicáveis (sem HTML do usuário)
+function textoComLinks(texto, classe = "nota-jogo") {
+  const p = el("p", classe);
+  String(texto)
+    .split(/(https:\/\/[^\s<>"]+)/g)
+    .forEach((parte, k) => {
+      if (k % 2) {
+        const a = el("a", null, parte.replace(/^https:\/\/(www\.)?/, "").slice(0, 60));
+        a.href = parte;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer nofollow";
+        p.append(a);
+      } else if (parte) p.append(document.createTextNode(parte));
+    });
+  return p;
+}
+
+// Galeria com ‹ › (toque na imagem abre grande)
+function galeria(caminhos) {
+  const urls = caminhos.map((c) => capas.get(c)).filter(Boolean).map((x) => x.url);
+  if (!urls.length) return null;
+  let i = 0;
+  const box = el("div", "galeria");
+  const img = el("img");
+  img.alt = "Print do jogo";
+  img.onclick = () => verFoto(urls[i]);
+  const cont = el("span", "galeria-cont");
+  const mostrar = () => {
+    img.src = urls[i];
+    cont.textContent = `${i + 1} / ${urls.length}`;
+  };
+  box.append(img);
+  if (urls.length > 1) {
+    const ant = botao("‹", "galeria-seta ant", () => ((i = (i - 1 + urls.length) % urls.length), mostrar()));
+    const prox = botao("›", "galeria-seta prox", () => ((i = (i + 1) % urls.length), mostrar()));
+    ant.setAttribute("aria-label", "Print anterior");
+    prox.setAttribute("aria-label", "Próximo print");
+    box.append(ant, prox, cont);
+  }
+  mostrar();
+  return box;
+}
+
+// Comentário + galeria do jogo escolhido (revelação e "seu desafio")
+function extrasDoJogo(p) {
+  const f = document.createDocumentFragment();
+  if (p.nota) f.append(textoComLinks(p.nota));
+  const g = p.prints && p.prints.length ? galeria(p.prints) : null;
+  if (g) f.append(g);
+  return f;
+}
+
 function verFoto(url) {
   $("#foto-grande").src = url;
   $("#janela-foto").showModal();
@@ -548,6 +600,30 @@ async function buscarEdicao() {
   return r;
 }
 
+// Pares com os campos novos (comentário, prints e pasta da capa); sem eles se o setup for antigo
+let paresNovos = true;
+async function buscarPares(ano, extra = "") {
+  const base = `quem,tirou,ordem,jogo,capa,${extra}status,status_em`;
+  const q = (cols) => sb.from("ao_pares").select(cols).eq("ano", ano).order("ordem");
+  if (paresNovos) {
+    const r = await q(base + ",nota,prints,capa_pasta");
+    if (!r.error || !/column|42703/i.test(r.error.message + r.error.code)) return r;
+    paresNovos = false;
+  }
+  return q(base);
+}
+
+// Capas e prints dos pares, cada um da sua pasta
+function carregarImagensPares(lista) {
+  return Promise.all([
+    carregarCapas(lista.filter((x) => (x.capa_pasta || BUCKET) === BUCKET).map((x) => x.capa)),
+    carregarCapas(
+      lista.flatMap((x) => [...(x.prints || []), ...(x.capa_pasta === PRINTS ? [x.capa] : [])]),
+      PRINTS,
+    ),
+  ]);
+}
+
 let carregando = null;
 let deNovo = false;
 // Carrega tudo. Se pedirem de novo no meio, roda mais uma vez no fim (sem duplicar).
@@ -608,11 +684,7 @@ async function carregarTudo() {
     ];
     if (session) {
       pedidos.push(
-        sb
-          .from("ao_pares")
-          .select("quem,tirou,ordem,jogo,capa,escolhido_em,status,status_em")
-          .eq("ano", ano)
-          .order("ordem"),
+        buscarPares(ano, "escolhido_em,"),
         sb
           .from("ao_sugestoes")
           .select(colunasNovas ? "id,autor,para,titulo,nota,criado_em,prints" : "id,autor,para,titulo,nota,criado_em")
@@ -644,7 +716,7 @@ async function carregarTudo() {
     }
     if (session)
       await Promise.all([
-        carregarCapas(npr.map((x) => x.capa)),
+        carregarImagensPares(npr),
         carregarCapas(nsg.flatMap((x) => x.prints || []), PRINTS),
       ]);
   }
@@ -1003,15 +1075,82 @@ function abrirPresente() {
 // ----- Escolha do jogo (janela) -----
 let capaPronta = null; // Blob já processado
 
+let escolhaSug = null; // { prints: [caminhos] } da sugestão puxada
+let capaPrint = null; // print usado como capa principal
+
 function abrirEscolha(tirou) {
   const d = $("#janela-jogo");
   $("#form-jogo").reset();
   capaPronta = null;
+  capaPrint = null;
+  escolhaSug = null;
   $("#janela-para").textContent = "Para " + perfil(tirou).nick;
+  // sugestões que eu fiz para essa pessoa
+  const minhas = sugestoes.filter((x) => x.autor === meuId() && x.para === tirou);
+  const box = $("#sug-opcoes");
+  box.replaceChildren();
+  $("#jogo-sugestoes").hidden = !minhas.length;
+  minhas.forEach((sug) => {
+    const n = (sug.prints || []).length;
+    const b = botao(sug.titulo + (n ? ` · ${n} print${n > 1 ? "s" : ""}` : ""), "sug-opcao", () => puxarSugestao(sug, b));
+    box.append(b);
+  });
+  if (minhas.length) {
+    const outro = botao("Outro jogo", "sug-opcao", () => puxarSugestao(null, outro));
+    box.append(outro);
+  }
+  desenharPrintsCapa();
   mostrarPreview(null);
   validarEscolha();
   d.showModal();
   $("#jogo-nome").focus();
+}
+
+function puxarSugestao(sug, btn) {
+  document.querySelectorAll(".sug-opcao").forEach((b) => b.classList.toggle("on", b === btn));
+  escolhaSug = sug ? { prints: [...(sug.prints || [])] } : null;
+  $("#jogo-nome").value = sug ? sug.titulo : "";
+  $("#jogo-nota").value = sug ? sug.nota || "" : "";
+  capaPronta = null;
+  $("#jogo-capa").value = "";
+  // primeiro print vira a capa principal (dá para trocar)
+  capaPrint = escolhaSug && escolhaSug.prints.length ? escolhaSug.prints[0] : null;
+  desenharPrintsCapa();
+  mostrarPreview(null);
+  validarEscolha();
+  if (!sug) $("#jogo-nome").focus();
+}
+
+function desenharPrintsCapa() {
+  const lista = escolhaSug ? escolhaSug.prints : [];
+  const box = $("#prints-capa");
+  box.replaceChildren();
+  $("#capa-dos-prints").hidden = !lista.length;
+  lista.forEach((c) => {
+    const x = capas.get(c);
+    if (!x) return;
+    const b = el("button", "print-capa" + (c === capaPrint ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(c === capaPrint));
+    b.setAttribute("aria-label", "Usar este print como capa");
+    const i = el("img");
+    i.src = x.url;
+    i.alt = "";
+    b.append(i);
+    b.onclick = () => {
+      capaPrint = c;
+      capaPronta = null;
+      $("#jogo-capa").value = "";
+      desenharPrintsCapa();
+      mostrarPreview(null);
+      validarEscolha();
+    };
+    box.append(b);
+  });
+  $("#capa-rotulo").replaceChildren(
+    document.createTextNode(lista.length ? "Ou envie outra capa " : "Capa do jogo "),
+    el("b", lista.length ? "hint" : "obrig", lista.length ? "(opcional)" : "(obrigatória)"),
+  );
 }
 
 function mostrarPreview(blob) {
@@ -1032,7 +1171,7 @@ function mostrarPreview(blob) {
 function validarEscolha() {
   $("#jogo-confirmar").disabled = !(
     $("#jogo-nome").value.trim() &&
-    capaPronta &&
+    (capaPronta || capaPrint) &&
     $("#jogo-ciente").checked &&
     !ocupado
   );
@@ -1045,6 +1184,8 @@ async function quandoEscolherArquivo() {
   if (!f) return mostrarPreview(null);
   try {
     capaPronta = await prepararCapa(f);
+    capaPrint = null; // a capa enviada vira a principal
+    desenharPrintsCapa();
     mostrarPreview(capaPronta);
   } catch (e) {
     $("#jogo-capa").value = "";
@@ -1056,32 +1197,39 @@ async function quandoEscolherArquivo() {
 
 async function confirmarJogo() {
   const nome = $("#jogo-nome").value.trim();
-  if (!nome || !capaPronta || ocupado) return;
+  if (!nome || !(capaPronta || capaPrint) || ocupado) return;
   const botaoOk = $("#jogo-confirmar");
   botaoOk.textContent = "Enviando…";
   botaoOk.disabled = true;
 
-  const ext = capaPronta.type === "image/webp" ? "webp" : "jpg";
-  const caminho = `${edicao.ano}/${meuId()}/${crypto.randomUUID()}.${ext}`;
-  const envio = await sb.storage.from(BUCKET).upload(caminho, capaPronta, {
-    contentType: capaPronta.type,
-    cacheControl: "31536000",
-    upsert: false,
-  });
-
-  let ok = false;
-  if (envio.error) {
-    console.error(envio.error);
-    toast("Não deu para enviar a capa. Tente de novo.", true);
-  } else {
-    ok = await chamar(
-      "ao_escolher_jogo",
-      { p_ano: edicao.ano, p_jogo: nome, p_capa: caminho },
-      "Jogo confirmado! Agora é segredo até a revelação 🤫",
-    );
-    // se o banco recusou, não deixa a imagem perdida na pasta
-    if (!ok) await sb.storage.from(BUCKET).remove([caminho]);
+  // capa: enviada agora (pasta de capas) ou um dos prints da sugestão
+  let caminho = capaPrint;
+  let enviou = false;
+  if (capaPronta) {
+    const ext = capaPronta.type === "image/webp" ? "webp" : "jpg";
+    caminho = `${edicao.ano}/${meuId()}/${crypto.randomUUID()}.${ext}`;
+    const envio = await sb.storage.from(BUCKET).upload(caminho, capaPronta, {
+      contentType: capaPronta.type,
+      cacheControl: "31536000",
+      upsert: false,
+    });
+    if (envio.error) {
+      console.error(envio.error);
+      toast("Não deu para enviar a capa. Tente de novo.", true);
+      botaoOk.textContent = "Confirmar jogo";
+      return validarEscolha();
+    }
+    enviou = true;
   }
+
+  const args = { p_ano: edicao.ano, p_jogo: nome, p_capa: caminho };
+  if (paresNovos) {
+    args.p_nota = $("#jogo-nota").value;
+    args.p_prints = escolhaSug ? escolhaSug.prints : [];
+  }
+  const ok = await chamar("ao_escolher_jogo", args, "Jogo confirmado! Agora é segredo até a revelação 🤫");
+  // se o banco recusou, não deixa a imagem perdida na pasta
+  if (!ok && enviou) await sb.storage.from(BUCKET).remove([caminho]);
 
   botaoOk.textContent = "Confirmar jogo";
   validarEscolha();
@@ -1225,7 +1373,7 @@ async function gerarRelatorio(comAvatares = true, ed = edicao, todos = pares) {
   const hist = todos.length && todos[0].nome !== undefined;
   const nomeRecebeu = (p) => (hist ? p.nome : perfil(p.tirou).nick) || "?";
   const nomeEscolheu = (p) => (hist ? p.escolheu || "?" : perfil(p.quem).nick);
-  if (!hist) await carregarCapas(todos.map((p) => p.capa));
+  if (!hist) await carregarImagensPares(todos);
 
   const lista = [...todos].sort((a, b) => a.ordem - b.ordem);
   const COLS = lista.length > 1 ? 2 : 1;
@@ -1473,7 +1621,7 @@ async function publicarCapas(ano, lista) {
     for (const p of lista) {
       if (!p.capa || existe.has(p.tirou)) continue;
       const ext = p.capa.endsWith(".jpg") ? "jpg" : "webp";
-      const { data: arq, error } = await sb.storage.from(BUCKET).download(p.capa);
+      const { data: arq, error } = await sb.storage.from(p.capa_pasta || BUCKET).download(p.capa);
       if (error || !arq) continue;
       await sb.storage.from(PUBLICO).upload(`${ano}/capas/${p.tirou}.${ext}`, arq, {
         contentType: ext === "jpg" ? "image/jpeg" : "image/webp",
@@ -1877,6 +2025,7 @@ function cartaoResultado() {
       el("p", "eyebrow", "Seu desafio"),
       el("h3", "jogo-nome", recebido.jogo),
       el("p", "hint", `Escolhido por ${perfil(recebido.quem).nick}`),
+      extrasDoJogo(recebido),
       edicaoAcabou(edicao)
         ? el("span", "pill " + recebido.status, rotuloStatus(recebido.status))
         : seletorStatus(recebido.status),
@@ -2207,6 +2356,7 @@ function cartaoPar(p, grande) {
     const j = el("div", "par-jogo");
     j.append(imgCapa(p.capa, p.jogo, grande ? "grande" : "pequena"), el("h3", "jogo-nome", p.jogo));
     if (/(^|[^0-9])3([^0-9]|$)|\bIII\b/i.test(p.jogo)) j.append(el("p", "hint tres", "Pelo menos alguém lançou o 3."));
+    if (grande) j.append(extrasDoJogo(p));
     c.append(j);
   } else {
     c.append(el("p", "hint", "Não escolheu um jogo a tempo."));
@@ -2301,6 +2451,7 @@ function cartaoProgresso(p, meu) {
   if (meu) t.append(el("p", "eyebrow", "Seu desafio"));
   else t.append(pessoa(p.tirou));
   t.append(el("h3", "jogo-nome", p.jogo), el("p", "hint", "escolhido por " + perfil(p.quem).nick));
+  if (meu) t.append(extrasDoJogo(p));
   if (meu && !edicaoAcabou(edicao)) t.append(seletorStatus(p.status));
   else t.append(el("span", "pill " + p.status, rotuloStatus(p.status)));
   const selos = el("div", "selos");
@@ -2385,18 +2536,14 @@ function viewProgresso() {
 async function carregarResultado(ano) {
   if (resultados.has(ano)) return;
   resultados.set(ano, null); // carregando
-  const { data, error } = await sb
-    .from("ao_pares")
-    .select("quem,tirou,ordem,jogo,capa,status,status_em")
-    .eq("ano", ano)
-    .order("ordem");
+  const { data, error } = await buscarPares(ano);
   const lista = error ? [] : data || [];
   const faltam = [...new Set(lista.flatMap((x) => [x.quem, x.tirou]))].filter((id) => !perfis[id]);
   if (faltam.length) {
     const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
     (r.data || []).forEach((x) => (perfis[x.id] = x));
   }
-  await carregarCapas(lista.map((x) => x.capa));
+  await carregarImagensPares(lista);
   resultados.set(ano, lista);
   if (rotaAtual() === "resultados") render(true);
 }

@@ -1535,3 +1535,38 @@ button.print:hover { border-color: var(--ouro); }
 .janela.foto .fechar-foto { position: fixed; top: 14px; right: 14px; }
 .aw-icone { width: 22px; height: 22px; border-radius: 6px; display: block; flex: none; }
 img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+
+/* ---------- Escolha puxando das sugestões ---------- */
+.sug-opcoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.sug-opcao {
+  background: var(--surface-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 999px; padding: 7px 14px; font-size: 14px; cursor: pointer;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sug-opcao:hover { border-color: var(--ouro); }
+.sug-opcao.on { background: var(--fita); color: var(--fita-ink); border-color: var(--ouro); font-weight: 700; }
+#jogo-nota { width: 100%; resize: vertical; min-height: 56px; font: inherit; }
+.prints-capa { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; }
+.print-capa {
+  flex: 0 0 auto; width: 72px; aspect-ratio: 3 / 4; padding: 0; border-radius: 10px;
+  border: 2px solid var(--line); background: var(--surface-2); overflow: hidden; cursor: pointer;
+}
+.print-capa img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.print-capa.on { border-color: var(--ouro); box-shadow: 0 0 0 3px var(--fita); }
+
+/* comentário e galeria do jogo escolhido */
+.nota-jogo { margin: 8px 0 0; color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nota-jogo a { color: var(--ouro); }
+.galeria { position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden; background: #000; max-width: 420px; }
+.galeria img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; cursor: zoom-in; }
+.galeria-seta {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 34px; height: 34px;
+  border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 22px;
+  line-height: 1; cursor: pointer; padding: 0;
+}
+.galeria-seta.ant { left: 6px; }
+.galeria-seta.prox { right: 6px; }
+.galeria-cont {
+  position: absolute; bottom: 6px; right: 8px; background: rgba(0, 0, 0, 0.6); color: #fff;
+  font-size: 12px; padding: 2px 8px; border-radius: 999px;
+}
