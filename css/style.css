@@ -1570,3 +1570,12 @@ img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
   position: absolute; bottom: 6px; right: 8px; background: rgba(0, 0, 0, 0.6); color: #fff;
   font-size: 12px; padding: 2px 8px; border-radius: 999px;
 }
+
+/* revelação em duas partes: pessoa escondida e jogo escondido */
+.pessoa.misterio .av { display: inline-grid; place-items: center; background: var(--surface-2); color: var(--ouro); border: 2px dashed var(--ouro); font-weight: 800; }
+.pessoa.misterio b { color: var(--muted); letter-spacing: 0.2em; }
+.par-jogo.escondido .jogo-nome { color: var(--muted); }
+.caixa-presente.pequena { font-size: 64px; line-height: 1; }
+.aparece { animation: entra 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+.palco.rufando .par { animation: none; }
+.palco.rufando .pessoa.misterio, .palco.rufando .par-jogo.escondido .caixa-presente { animation: treme 0.12s linear infinite; }

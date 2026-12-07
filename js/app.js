@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206h";
+const VERSAO = "20261206i";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -2347,13 +2347,29 @@ function listaSugestoes(lista, editavel) {
 }
 
 // ----- Revelação -----
-function cartaoPar(p, grande) {
+// Cada par em duas partes com suspense: primeiro quem a pessoa tirou, depois o jogo.
+// etapa: "pessoa" (quem tirou ainda escondido), "jogo" (pessoa aberta, jogo escondido), "tudo"
+let etapa = "tudo";
+
+function misterio(texto) {
+  const box = el("span", "pessoa misterio");
+  box.append(el("span", "av", "?"), el("b", null, texto));
+  return box;
+}
+
+function cartaoPar(p, grande, fase = "tudo") {
   const c = el("article", "par" + (grande ? " grande" : ""));
   const quem = el("div", "par-pessoas");
-  quem.append(pessoa(p.quem), el("span", "seta", "tirou"), pessoa(p.tirou));
+  const tirou = fase === "pessoa" ? misterio("???") : pessoa(p.tirou);
+  if (grande && fase === "jogo" && etapaNova) tirou.classList.add("aparece");
+  quem.append(pessoa(p.quem), el("span", "seta", "tirou"), tirou);
   c.append(quem);
-  if (p.jogo) {
-    const j = el("div", "par-jogo");
+  if (fase !== "tudo") {
+    const j = el("div", "par-jogo escondido");
+    j.append(el("div", "caixa-presente pequena", "🎁"), el("h3", "jogo-nome", "Jogo escondido"));
+    c.append(j);
+  } else if (p.jogo) {
+    const j = el("div", "par-jogo" + (grande && etapaNova ? " aparece" : ""));
     j.append(imgCapa(p.capa, p.jogo, grande ? "grande" : "pequena"), el("h3", "jogo-nome", p.jogo));
     if (/(^|[^0-9])3([^0-9]|$)|\bIII\b/i.test(p.jogo)) j.append(el("p", "hint tres", "Pelo menos alguém lançou o 3."));
     if (grande) j.append(extrasDoJogo(p));
@@ -2365,21 +2381,47 @@ function cartaoPar(p, grande) {
 }
 
 let rufando = false;
-const ESPERA_REVELAR = 8400; // ms: tempo do suspense antes de cada par (acompanha o tambor.mp3)
-function revelarProximo() {
+let etapaNova = false; // anima só o que acabou de abrir
+const ESPERA_REVELAR = 8400; // ms: tempo do suspense (acompanha o tambor.mp3)
+
+function suspense(depois) {
   if (rufando) return;
   rufando = true;
+  etapaNova = false;
   som("tambor");
   const palco = document.querySelector(".palco");
   if (palco) palco.classList.add("rufando");
-  // espera o som do tambor (baú do Zelda, ~8,4 s) antes de mostrar o par
+  // espera o som do tambor (baú do Zelda, ~8,4 s)
   setTimeout(() => {
     rufando = false;
-    revelados++;
+    depois();
+    etapaNova = true;
     som("revelar");
-    confete(60);
     render(true);
+    etapaNova = false;
   }, ESPERA_REVELAR);
+}
+
+// Próximo par: mostra "Fulano tirou ???" e espera o botão para revelar
+function proximoPar() {
+  if (rufando) return;
+  revelados++;
+  etapa = "pessoa";
+  render(true);
+}
+
+function revelarPessoa() {
+  suspense(() => {
+    etapa = "jogo";
+    confete(25);
+  });
+}
+
+function revelarJogo() {
+  suspense(() => {
+    etapa = "tudo";
+    confete(60);
+  });
 }
 
 function viewRevelacao() {
@@ -2395,42 +2437,51 @@ function viewRevelacao() {
   app.append(
     cabecalho(
       "Revelação",
-      "Um par de cada vez, seguindo a corrente: quem é revelado tirou o próximo. Ótimo para fazer em call.",
+      "Um par de cada vez, seguindo a corrente: primeiro quem a pessoa tirou, depois o jogo. Ótimo para fazer em call.",
     ),
   );
 
   const total = pares.length;
   revelados = Math.min(revelados, total);
-  const palco = el("section", "palco");
+  if (revelados === 0) etapa = "tudo";
+  const prontos = etapa === "tudo" ? revelados : revelados - 1;
+  const palco = el("section", "palco" + (rufando ? " rufando" : ""));
   if (revelados === 0) {
     palco.append(
       el("div", "caixa-presente", "🎁"),
       el("p", "palco-vazio", `${total} presentes esperando para serem abertos.`),
     );
   } else {
-    const atual = cartaoPar(pares[revelados - 1], true);
-    atual.classList.add("entrando");
+    const atual = cartaoPar(pares[revelados - 1], true, etapa);
+    if (etapa === "pessoa") atual.classList.add("entrando");
     palco.append(atual);
   }
   const acoes = el("div", "acoes centro");
-  if (revelados < total) {
+  if (etapa === "pessoa") {
+    acoes.append(semSom(botao("Revelar quem tirou", "primario", revelarPessoa)));
+  } else if (etapa === "jogo") {
+    acoes.append(semSom(botao("Revelar o jogo", "primario", revelarJogo)));
+  } else if (revelados < total) {
     acoes.append(
       botao("Mostrar tudo", "ghost", () => {
         revelados = total;
+        etapa = "tudo";
         render(true);
       }),
-      semSom(botao(revelados ? "Revelar o próximo" : "Começar a revelação", "primario", revelarProximo)),
+      botao(revelados ? "Próximo par" : "Começar a revelação", "primario", proximoPar),
     );
   } else {
     acoes.append(
       botao("Recomeçar", "ghost", () => {
         revelados = 0;
+        etapa = "tudo";
         render(true);
       }),
       linkAba("progresso", "Ver o progresso de todo mundo →", "botao-link"),
     );
   }
-  palco.append(el("p", "hint", `${revelados} de ${total}`), acoes);
+  if (rufando) acoes.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  palco.append(el("p", "hint", `${prontos} de ${total}`), acoes);
   app.append(palco);
 
   if (revelados > 1) {
