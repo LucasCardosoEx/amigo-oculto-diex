@@ -1579,3 +1579,7 @@ img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
 .aparece { animation: entra 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
 .palco.rufando .par { animation: none; }
 .palco.rufando .pessoa.misterio, .palco.rufando .par-jogo.escondido .caixa-presente { animation: treme 0.12s linear infinite; }
+
+/* modo discreto */
+.botao-discreto { margin-top: 8px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.sorteio.oculto .acoes { justify-content: center; flex-wrap: wrap; }

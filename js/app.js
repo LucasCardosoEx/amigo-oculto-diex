@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261206i";
+const VERSAO = "20261206j";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1060,6 +1060,21 @@ async function mudarStatus(status) {
 }
 
 // ----- Abrir o presente (primeira vez que vê quem tirou) -----
+// Modo discreto: esconde quem você tirou e o jogo (para chamada com tela compartilhada)
+let espiando = false; // mostrou só agora; volta a esconder ao recarregar ou trocar de página
+function discreto() {
+  return lerLocal("ao_discreto") === "1" && !espiando;
+}
+function botaoDiscreto() {
+  const b = botao("🙈 Ocultar", "ghost pequeno botao-discreto", () => {
+    gravarLocal("ao_discreto", "1");
+    espiando = false;
+    render(true);
+  });
+  b.title = "Esconde quem você tirou e o seu jogo até você pedir para mostrar";
+  return b;
+}
+
 function chavePresente() {
   return `ao_abriu_${edicao.ano}_${meuId()}`;
 }
@@ -1946,11 +1961,41 @@ function cartaoSorteio() {
     return c;
   }
 
+  // Oculto: só um aviso e o botão para mostrar
+  if (discreto()) {
+    c.classList.add("fechado", "oculto");
+    const mostrar = botao("👀 Mostrar", "primario", () => {
+      espiando = true;
+      render(true);
+    });
+    const sempre = botao("Parar de ocultar", "ghost", () => {
+      gravarLocal("ao_discreto", "0");
+      espiando = false;
+      render(true);
+    });
+    const acoes = el("div", "acoes centro");
+    acoes.append(mostrar, sempre);
+    c.append(
+      el("div", "caixa-presente", "🙈"),
+      el("h2", null, "Sorteio oculto"),
+      el(
+        "p",
+        "hint",
+        meu.jogo
+          ? "Quem você tirou e o jogo escolhido estão escondidos, para não vazar na tela."
+          : "Quem você tirou está escondido, para não vazar na tela.",
+      ),
+      acoes,
+    );
+    return c;
+  }
+
   const alvo = participantes.find((p) => p.user_id === meu.tirou) || { user_id: meu.tirou };
   const topo = el("div", "tirou");
   topo.append(avatar(meu.tirou, "enorme"));
   const txt = el("div");
   txt.append(el("p", "eyebrow", "Você tirou"), el("h2", "tirou-nome", perfil(meu.tirou).nick));
+  txt.append(botaoDiscreto());
   topo.append(txt);
   c.append(topo);
 
@@ -2126,7 +2171,8 @@ function viewSugestoes() {
     return;
   }
   const meu = pares.find((p) => p.quem === meuId());
-  const abriu = meu && lerLocal(chavePresente()) === "1";
+  // no modo discreto, quem você tirou não vai para o topo nem ganha a etiqueta
+  const abriu = meu && lerLocal(chavePresente()) === "1" && !discreto();
   // quem você tirou aparece primeiro (só você vê esta página)
   if (abriu) outros.sort((a, b) => (b.user_id === meu.tirou) - (a.user_id === meu.tirou));
 
@@ -3189,6 +3235,7 @@ document.addEventListener("focusout", () =>
 );
 
 window.addEventListener("hashchange", () => {
+  espiando = false; // trocou de página: o modo discreto volta a esconder
   render(true);
   window.scrollTo(0, 0);
 });
