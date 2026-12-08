@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208d";
+const VERSAO = "20261208e";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -465,7 +465,7 @@ async function prepararPrint(arquivo) {
 
 // Sites conhecidos: ícone oficial (Simple Icons, CC0, no próprio site) e um nome curto
 const SITES = [
-  [/(^|\.)notion\.(so|site)$/, "notion", "Notion"],
+  [/(^|\.)notion\.(so|site|com)$/, "notion", "Notion"],
   [/^docs\.google\.com$/, "googlesheets", "Planilha", /^\/spreadsheets/],
   [/^docs\.google\.com$/, "googledocs", "Documento", /^\/document/],
   [/^(drive|docs)\.google\.com$/, "googledrive", "Google Drive"],
@@ -498,7 +498,11 @@ function textoComLinks(texto, classe = "nota-jogo", tag = "p") {
     .forEach((parte, k) => {
       if (k % 2) {
         const site = siteDoLink(parte);
-        const a = el("a", "link-site", site ? site.nome : parte.replace(/^https:\/\/(www\.)?/, "").slice(0, 60));
+        let host = parte;
+        try {
+          host = new URL(parte).hostname.replace(/^www\./, "");
+        } catch {}
+        const a = el("a", "link-site", site ? site.nome : host);
         const ic = el("img", "site-icone");
         ic.src = `img/sites/${site ? site.icone : "link"}.svg`;
         ic.alt = "";
