@@ -167,8 +167,11 @@ begin
     body    := corpo || jsonb_build_object(
                  'username', 'Amigo Oculto DiEx',
                  'avatar_url', aj.site || 'img/icone-180.png',
-                 -- nunca marca ninguém (nem @everyone), mesmo se um nick tiver @
-                 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)),
+                 -- nunca marca @everyone nem cargos, mesmo se um nick tiver @; só marca
+                 -- as pessoas que o próprio aviso listar (ex.: quem falta escolher)
+                 'allowed_mentions', jsonb_build_object(
+                   'parse', '[]'::jsonb,
+                   'users', coalesce(corpo -> 'allowed_mentions' -> 'users', '[]'::jsonb))),
     headers := '{"Content-Type": "application/json"}'::jsonb
   );
 end $$;
@@ -249,10 +252,20 @@ begin
   return null;
 end $$;
 
--- ⏳ O admin liberou a lista de quem falta escolher: posta os nomes (sem marcar ninguém)
+-- ID do Discord da pessoa (vem do login), para marcar; null se não achar
+create or replace function ao_bot.discord_id(p_user uuid) returns text
+language sql stable security definer set search_path = public, auth as $$
+  select id from (
+    select coalesce(u.raw_user_meta_data ->> 'provider_id', u.raw_user_meta_data ->> 'sub') as id
+      from auth.users u where u.id = p_user
+  ) x where id ~ '^[0-9]{15,21}$';
+$$;
+revoke execute on function ao_bot.discord_id(uuid) from public;
+
+-- ⏳ O admin liberou a lista de quem falta escolher: posta os nomes e marca essas pessoas
 create or replace function ao_bot.ao_pendentes() returns trigger
 language plpgsql security definer set search_path = public, ao_bot as $$
-declare nomes text; n int;
+declare nomes text; n int; ids jsonb; marcas text;
 begin
   begin
     if not coalesce((to_jsonb(new) ->> 'mostrar_pendentes')::boolean, false)
@@ -269,7 +282,14 @@ begin
       into n, nomes
       from public.ao_pares p where p.ano = new.ano and p.jogo is null;
     if n = 0 then return null; end if;
-    perform ao_bot.enviar(ao_bot.embed(
+    select coalesce(jsonb_agg(d), '[]'::jsonb), string_agg('<@' || d || '>', ' ')
+      into ids, marcas
+      from (select ao_bot.discord_id(p.quem) as d from public.ao_pares p
+             where p.ano = new.ano and p.jogo is null) x
+     where d is not null;
+    perform ao_bot.enviar(jsonb_build_object(
+      'content', coalesce('⏳ Bora escolher o jogo: ' || marcas, ''),
+      'allowed_mentions', jsonb_build_object('users', ids)) || ao_bot.embed(
       format('⏳ Ainda falta%s escolher o jogo (%s)', case when n > 1 then 'm' else '' end, n),
       nomes || E'\n\n' ||
         case when new.escolha_ate is not null
