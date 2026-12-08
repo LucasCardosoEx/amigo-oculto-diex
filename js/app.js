@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208e";
+const VERSAO = "20261208f";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -919,15 +919,20 @@ async function salvarInscricao(form) {
     },
     null,
   );
-  // jogos zerados (função nova; se o setup ainda for antigo, só ignora)
+  // jogos zerados; se o banco ainda tiver a versão antiga da função (com "no que roda"), usa ela
+  let zeradosOk = true;
   if (r && form.zerados) {
-    const { error } = await sb.rpc("ao_salvar_extras", {
-      p_ano: edicao.ano,
-      p_zerados: form.zerados.value,
-    });
-    if (error && !/function|PGRST202/i.test(error.message + error.code)) toast(error.message, true);
+    const args = { p_ano: edicao.ano, p_zerados: form.zerados.value };
+    let { error } = await sb.rpc("ao_salvar_extras", args);
+    if (error && /PGRST202|function/i.test(error.code + error.message))
+      ({ error } = await sb.rpc("ao_salvar_extras", { ...args, p_maquina: "" }));
+    if (error) {
+      zeradosOk = false;
+      console.error(error);
+      toast("O perfil foi salvo, mas os jogos zerados não. Avise o admin.", true);
+    }
   }
-  if (r) toast(novo ? "Você está dentro! 🎁" : "Perfil salvo.");
+  if (r && zeradosOk) toast(novo ? "Você está dentro! 🎁" : "Perfil salvo.");
   if (r) {
     som(novo ? "confirmar" : "salvar");
     carregar();
