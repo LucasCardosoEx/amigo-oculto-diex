@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208f";
+const VERSAO = "20261208g";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -23,7 +23,8 @@ let participantes = [];
 let pares = []; // antes de encerrar: só a sua linha; depois: todas
 let sugestoes = []; // antes de encerrar: só as suas; depois: todas
 let pedidosEntrada = []; // pedidos de quem chegou depois do sorteio (o seu, ou todos para o admin)
-let trocasPrevias = []; // pedidos de troca antes da revelação (o seu, ou todos para o admin)
+let trocasPrevias = [];
+let pendentes = null; // { mostrar, pessoas } — quem ainda não escolheu (quando o admin libera) // pedidos de troca antes da revelação (o seu, ou todos para o admin)
 let contagem = null; // { participantes, escolheram }
 let souAdmin = false;
 let carregou = false;
@@ -735,7 +736,8 @@ async function carregarTudo() {
     nsg = [],
     nct = null,
     nped = [],
-    ntp = [];
+    ntp = [],
+    npend = null;
 
   if (novaEdicao) {
     const ano = novaEdicao.ano;
@@ -762,7 +764,10 @@ async function carregarTudo() {
       session && novaEdicao.fase === "sorteado"
         ? sb.from("ao_trocas_previas").select("quem,motivo,status,ate,pedido_em").eq("ano", ano).order("pedido_em")
         : null;
+    const pend = session && novaEdicao.fase === "sorteado" ? sb.rpc("ao_pendentes", { p_ano: ano }) : null;
     const [p, pr, sg, ct] = await Promise.all(pedidos);
+    const pn = pend ? await pend : null;
+    npend = pn && !pn.error ? pn.data : null;
     const pe = pedEntrada ? await pedEntrada : null;
     nped = pe && !pe.error ? pe.data || [] : [];
     const tp = trPrev ? await trPrev : null;
@@ -804,6 +809,7 @@ async function carregarTudo() {
   sugestoes = nsg;
   pedidosEntrada = nped;
   trocasPrevias = ntp;
+  pendentes = npend;
   contagem = nct;
   carregou = true;
   ultimaVersao = edicao ? `${edicao.fase}:${edicao.versao ?? ""}` : "";
@@ -2267,6 +2273,25 @@ function barraContagem() {
   barra.setAttribute("aria-valuemin", "0");
   barra.setAttribute("aria-valuemax", String(total));
   barra.setAttribute("aria-valuenow", String(feitos));
+  if (pendentes && pendentes.mostrar) {
+    const lista = pendentes.pessoas || [];
+    if (!lista.length) {
+      c.append(barra, el("p", "hint", "Todo mundo já escolheu! 🎉"));
+    } else {
+      const box = el("div", "pendentes");
+      box.append(el("p", "pendentes-titulo", `⏳ Ainda falta${lista.length > 1 ? "m" : ""} escolher (${lista.length}):`));
+      const ul = el("ul", "pendentes-lista");
+      lista.forEach((id) => {
+        const li = el("li", id === meuId() ? "eu" : null);
+        li.append(pessoa(id));
+        ul.append(li);
+      });
+      box.append(ul);
+      if (edicao.escolha_ate) box.append(el("p", "hint", "A escolha vai até " + textoData(edicao.escolha_ate) + "."));
+      c.append(barra, box);
+    }
+    return c;
+  }
   c.append(barra, el("p", "hint", "Sem nomes: ninguém sabe quem falta."));
   return c;
 }
@@ -2340,6 +2365,40 @@ function blocoTrocaPrevia(previa, meu) {
     box.append(f);
   });
   box.append(abrir);
+  return box;
+}
+
+// Admin: mostrar para todo mundo quem ainda falta escolher (só os nomes)
+function botaoPendentes() {
+  const box = el("div", "pedidos-entrada");
+  if (!pendentes) return box; // setup antigo
+  const ligado = pendentes.mostrar;
+  box.append(
+    el("h3", "mini", "Quem falta escolher"),
+    el(
+      "p",
+      "hint",
+      ligado
+        ? "Ligado: todo mundo vê, na página inicial, os nomes de quem ainda não escolheu."
+        : "Desligado: ninguém sabe quem falta (nem você). Ligue quando o prazo apertar para dar um empurrão.",
+    ),
+  );
+  const a = el("div", "acoes");
+  a.append(
+    botao(ligado ? "Esconder quem falta" : "Mostrar quem falta", ligado ? "ghost" : "primario", async () => {
+      if (!ligado) {
+        const ok = await pergunta(
+          "Mostrar quem falta escolher?",
+          "Todo mundo (inclusive você) vai ver os nomes de quem ainda não escolheu o jogo. Não mostra quem tirou quem nem os jogos.",
+          { ok: "Mostrar", icone: "⏳" },
+        );
+        if (!ok) return;
+      }
+      if (await chamar("ao_mostrar_pendentes", { p_ano: edicao.ano, p_mostrar: !ligado }, ligado ? "Lista escondida." : "Lista liberada!"))
+        carregar();
+    }),
+  );
+  box.append(a);
   return box;
 }
 
@@ -3597,7 +3656,7 @@ function viewAdmin() {
       if (contagem && contagem.escolheram === 0)
         acoes.append(botao("Desfazer sorteio", "ghost perigo", desfazerSorteio));
       c.append(acoes, barraContagem());
-      c.append(painelPedidos(), painelTrocasPrevias());
+      c.append(botaoPendentes(), painelPedidos(), painelTrocasPrevias());
     }
 
     if (edicao.fase === "encerrado") {

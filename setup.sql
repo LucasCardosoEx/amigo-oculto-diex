@@ -1226,6 +1226,40 @@ grant execute on function public.ao_troca_previa_aberta(int, uuid), public.ao_pe
   public.ao_cancelar_troca_previa(int), public.ao_decidir_troca_previa(int, uuid, boolean) to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 6j) Mostrar quem ainda falta escolher (o admin liga quando o prazo apertar)
+--   Só diz QUEM não escolheu: nunca quem a pessoa tirou nem o jogo.
+--   Desligado (o padrão), ninguém vê a lista, nem o admin.
+-- ---------------------------------------------------------------------
+alter table public.ao_edicoes add column if not exists mostrar_pendentes boolean not null default false;
+
+create or replace function public.ao_pendentes(p_ano int) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+           'mostrar', e.mostrar_pendentes and e.fase = 'sorteado',
+           'pessoas', case when e.mostrar_pendentes and e.fase = 'sorteado' then
+             coalesce((select jsonb_agg(p.quem order by pf.nick)
+                         from public.ao_pares p left join public.perfis pf on pf.id = p.quem
+                        where p.ano = p_ano and p.jogo is null), '[]'::jsonb)
+           end)
+    from public.ao_edicoes e
+   where e.ano = p_ano and auth.uid() is not null;
+$$;
+
+create or replace function public.ao_mostrar_pendentes(p_ano int, p_mostrar boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  if public.ao_fase(p_ano) is distinct from 'sorteado' then
+    raise exception 'Só durante a escolha dos jogos.';
+  end if;
+  update public.ao_edicoes set mostrar_pendentes = p_mostrar, versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+revoke execute on function public.ao_pendentes(int), public.ao_mostrar_pendentes(int, boolean) from public, anon;
+grant execute on function public.ao_pendentes(int), public.ao_mostrar_pendentes(int, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
 -- ---------------------------------------------------------------------
 do $$ begin

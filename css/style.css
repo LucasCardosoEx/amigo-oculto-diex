@@ -1624,3 +1624,9 @@ details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
 /* links com o ícone do site */
 .link-site { display: inline-flex; align-items: center; gap: 5px; vertical-align: -2px; }
 .site-icone { width: 14px; height: 14px; flex: none; }
+
+/* quem ainda falta escolher (quando o admin libera) */
+.pendentes { margin-top: 10px; text-align: center; }
+.pendentes-titulo { margin: 0 0 8px; font-weight: 700; color: var(--ouro); }
+.pendentes-lista { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: center; }
+.pendentes-lista li.eu { outline: 2px solid var(--ouro); border-radius: 999px; padding: 2px 8px 2px 2px; }
