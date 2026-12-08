@@ -132,8 +132,11 @@ $$;
 -- capa publicada (pelo admin, depois da revelação) de quem recebeu o jogo
 create or replace function ao_bot.capa_publica(p_ano int, p_tirou uuid) returns text
 language sql stable security definer set search_path = public, ao_bot, storage as $$
+  -- "<id>-2" é a capa do jogo novo depois de uma troca: tem prioridade
   select ao_bot.link_publico(name) from storage.objects
-   where bucket_id = 'ao-publico' and name like p_ano || '/capas/' || p_tirou || '.%'
+   where bucket_id = 'ao-publico'
+     and (name like p_ano || '/capas/' || p_tirou || '.%' or name like p_ano || '/capas/' || p_tirou || '-2.%')
+   order by name like '%-2.%' desc
    limit 1;
 $$;
 
@@ -323,7 +326,9 @@ begin
     -- só edições reveladas com o prazo correndo (ajustes em edições antigas não avisam)
     if e.fase <> 'encerrado' or (now() at time zone 'America/Sao_Paulo')::date > e.prazo then return null; end if;
     -- cada status só avisa uma vez por pessoa (evita spam de quem fica trocando)
-    if not ao_bot.primeira_vez(format('status-%s-%s-%s', new.ano, new.tirou, new.status)) then return null; end if;
+    -- (depois de uma troca de jogo, o jogo novo avisa de novo)
+    if not ao_bot.primeira_vez(format('status-%s-%s-%s', new.ano, new.tirou, new.status)
+                               || coalesce('-' || (to_jsonb(new) ->> 'troca_ate'), '')) then return null; end if;
 
     quem := ao_bot.nick(new.tirou);
     de   := ao_bot.nick(new.quem);
@@ -376,6 +381,45 @@ begin
   end;
   return null;
 end $$;
+
+-- 🔁 Troca de jogo depois da revelação (aprovada pelo admin) e o jogo novo
+create or replace function ao_bot.ao_troca() returns trigger
+language plpgsql security definer set search_path = public, ao_bot as $$
+declare
+  aj ao_bot.ajustes;
+  quem text; de text; motivo text;
+begin
+  begin
+    select * into aj from ao_bot.ajustes where id = 1;
+    if aj is null or not aj.avisar_status then return null; end if;
+    if public.ao_fase(new.ano) <> 'encerrado' then return null; end if;
+    quem := ao_bot.nick(new.tirou);
+    de   := ao_bot.nick(new.quem);
+    if new.troca_status = 'aprovada' and old.troca_status is distinct from 'aprovada' then
+      motivo := case new.troca_motivo when 'zerado' then 'já tinha zerado' when 'nao_roda' then 'não roda pra ele'
+                                      else 'outro motivo' end;
+      perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
+        format('🔁 %s vai ganhar outro jogo', quem),
+        format('**%s** %s. Agora **%s** escolhe outro jogo até **%s**.',
+               new.jogo_antigo, motivo, de, ao_bot.quando(new.troca_ate)),
+        16765503, '#/progresso'), new.tirou));
+    elsif new.jogo is not null and old.jogo is null and new.troca_status = 'aprovada' then
+      perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
+        format('🎁 Jogo novo para %s: %s', quem, new.jogo),
+        case when new.escolheu_sozinho then format('Escolhido por **%s** mesmo (o prazo da troca passou).', quem)
+             else format('Escolhido por **%s** no lugar de %s.', de, new.jogo_antigo) end,
+        3923332, '#/progresso'), new.tirou));
+    end if;
+  exception when others then
+    raise warning 'Discord: %', sqlerrm;
+  end;
+  return null;
+end $$;
+
+drop trigger if exists ao_bot_troca on public.ao_pares;
+create trigger ao_bot_troca
+  after update of troca_status, jogo on public.ao_pares
+  for each row execute function ao_bot.ao_troca();
 
 drop trigger if exists ao_bot_status on public.ao_pares;
 create trigger ao_bot_status
@@ -539,7 +583,7 @@ declare v_ano int := public.ao_ano_do_arquivo(nome);
 begin
   return public.eh_admin() and v_ano is not null
      and ao_bot.edicao_revelada(v_ano)
-     and nome ~ ('^' || v_ano || '/(capas/[0-9a-f-]{36}\.(webp|jpg)|relatorio-[a-z0-9-]{8,64}\.png)$');
+     and nome ~ ('^' || v_ano || '/(capas/[0-9a-f-]{36}(-2)?\.(webp|jpg)|relatorio-[a-z0-9-]{8,64}\.png)$');
 end;
 $$;
 revoke execute on function public.ao_pode_publicar(text) from public, anon;

@@ -1594,3 +1594,29 @@ img.outro-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
 /* pedidos de entrada atrasada (admin) */
 .pedidos-entrada { margin-top: 18px; }
 .pedido-botoes { display: flex; gap: 8px; margin-left: auto; }
+
+/* lembrete na janela de escolha (já zerou / roda em / motivo da troca) */
+.lembrete {
+  background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--ouro);
+  border-radius: 10px; padding: 10px 12px; font-size: 14px; display: grid; gap: 4px; overflow-wrap: anywhere;
+}
+.lembrete p { margin: 0; }
+.lembrete a, dd.zerados a { color: var(--ouro); }
+dd.zerados { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* perfil recolhido durante a escolha */
+details.perfil-recolhido > summary { cursor: pointer; font-weight: 700; list-style: none; }
+details.perfil-recolhido > summary::-webkit-details-marker { display: none; }
+details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
+
+/* troca de jogo */
+.troca { margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+.troca-aviso { margin: 0; color: var(--ouro); font-weight: 600; }
+.form-troca { display: grid; gap: 10px; width: 100%; }
+.form-troca textarea { width: 100%; font: inherit; resize: vertical; }
+.form-troca .segmentado { flex-wrap: wrap; }
+.troca-era { color: var(--muted); }
+.lista-troca { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.lista-troca li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pedido-troca { align-items: flex-start; }
+.pedido-troca p { margin: 4px 0 0; }

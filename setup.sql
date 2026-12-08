@@ -241,13 +241,18 @@ declare
   padrao   text;
   pr       text;
   n        int;
+  v_troca  text;
 begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
-  if public.ao_fase(p_ano) is distinct from 'sorteado' then
-    raise exception 'Agora não é a fase de escolher o jogo.';
-  end if;
-  if not public.ao_escolha_aberta(p_ano) then
-    raise exception 'O prazo para escolher o jogo acabou. Fale com o admin.';
+  -- depois da revelação só escolhe quem teve a troca aprovada (ou o plano B)
+  v_troca := public.ao_reescolha(p_ano, eu);
+  if v_troca is null then
+    if public.ao_fase(p_ano) is distinct from 'sorteado' then
+      raise exception 'Agora não é a fase de escolher o jogo.';
+    end if;
+    if not public.ao_escolha_aberta(p_ano) then
+      raise exception 'O prazo para escolher o jogo acabou. Fale com o admin.';
+    end if;
   end if;
   if v_jogo is null or char_length(v_jogo) > 120 then
     raise exception 'O nome do jogo precisa ter de 1 a 120 caracteres.';
@@ -275,10 +280,16 @@ begin
 
   update public.ao_pares
      set jogo = v_jogo, capa = p_capa, capa_pasta = v_pasta, nota = v_nota, prints = v_prints,
-         escolhido_em = now()
-   where ano = p_ano and quem = eu and ao_pares.jogo is null;
+         escolhido_em = now(),
+         -- plano B: quem recebeu escolheu o próprio jogo
+         escolheu_sozinho = coalesce(v_troca = 'recebeu', false)
+   where ano = p_ano and ao_pares.jogo is null
+     and case v_troca when 'recebeu' then tirou = eu else quem = eu end;
   get diagnostics n = row_count;
   if n = 0 then raise exception 'Você já escolheu o jogo (ou não está neste sorteio).'; end if;
+  if v_troca is not null then
+    update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+  end if;
 end;
 $$;
 
@@ -605,8 +616,9 @@ declare
 begin
   return eu is not null and v_ano is not null
      and nome ~ ('^' || v_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg|png)$')
-     and public.ao_escolha_aberta(v_ano)
-     and exists (select 1 from public.ao_pares p where p.ano = v_ano and p.quem = eu and p.jogo is null)
+     and ((public.ao_escolha_aberta(v_ano)
+           and exists (select 1 from public.ao_pares p where p.ano = v_ano and p.quem = eu and p.jogo is null))
+          or public.ao_reescolha(v_ano, eu) is not null)
      and (select count(*) from storage.objects o
            where o.bucket_id = 'ao-capas' and o.name like v_ano || '/' || eu || '/%') < 10;
 end;
@@ -629,7 +641,7 @@ declare eu uuid := auth.uid();
 begin
   return eu is not null
      and split_part(nome, '/', 2) = eu::text
-     and not exists (select 1 from public.ao_pares where capa = nome);
+     and not exists (select 1 from public.ao_pares where capa = nome or capa_antiga = nome);
 end;
 $$;
 
@@ -960,6 +972,146 @@ revoke execute on function public.ao_pedir_entrada(int, text, text, text), publi
   public.ao_recusar_pedido(int, uuid), public.ao_encaixar(int, uuid) from public, anon;
 grant execute on function public.ao_pedir_entrada(int, text, text, text), public.ao_cancelar_pedido(int),
   public.ao_recusar_pedido(int, uuid), public.ao_encaixar(int, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6g) Ajuda para quem escolhe: jogos que a pessoa já zerou e o que ela roda
+-- ---------------------------------------------------------------------
+alter table public.ao_participantes add column if not exists zerados text not null default '';
+alter table public.ao_participantes add column if not exists maquina text not null default '';
+do $$ begin
+  alter table public.ao_participantes add constraint ao_participantes_extras_tam
+    check (char_length(zerados) <= 500 and char_length(maquina) <= 200);
+exception when duplicate_object then null; end $$;
+
+create or replace function public.ao_salvar_extras(p_ano int, p_zerados text, p_maquina text)
+returns void language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid(); n int;
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  if public.ao_fase(p_ano) not in ('inscricao', 'sorteado') then
+    raise exception 'Depois da revelação não dá mais para mudar.';
+  end if;
+  if char_length(coalesce(p_zerados, '')) > 500 or char_length(coalesce(p_maquina, '')) > 200 then
+    raise exception 'Texto grande demais.';
+  end if;
+  update public.ao_participantes
+     set zerados = coalesce(public.ao_limpo(p_zerados), ''),
+         maquina = coalesce(public.ao_limpo(p_maquina), '')
+   where ano = p_ano and user_id = eu;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Você não está participando desta edição.'; end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 6h) Troca do jogo depois da revelação ("já zerei" / "não roda")
+--   1. quem RECEBEU pede em até 7 dias depois da revelação (uma vez só)
+--   2. o admin aprova ou recusa
+--   3. aprovada: quem DEU escolhe outro jogo em até 7 dias
+--   4. plano B: passou o prazo sem escolher, quem recebeu escolhe sozinho
+--   O jogo antigo fica guardado (jogo_antigo / capa_antiga).
+-- ---------------------------------------------------------------------
+alter table public.ao_pares add column if not exists troca_status text;
+alter table public.ao_pares add column if not exists troca_motivo text;
+alter table public.ao_pares add column if not exists troca_texto text not null default '';
+alter table public.ao_pares add column if not exists troca_pedida_em timestamptz;
+alter table public.ao_pares add column if not exists troca_ate timestamptz;
+alter table public.ao_pares add column if not exists jogo_antigo text;
+alter table public.ao_pares add column if not exists capa_antiga text;
+alter table public.ao_pares add column if not exists capa_antiga_pasta text;
+alter table public.ao_pares add column if not exists escolheu_sozinho boolean not null default false;
+do $$ begin
+  alter table public.ao_pares add constraint ao_pares_troca_ok check (
+    (troca_status is null or troca_status in ('pedida', 'aprovada', 'recusada'))
+    and (troca_motivo is null or troca_motivo in ('zerado', 'nao_roda', 'outro'))
+    and char_length(troca_texto) <= 300);
+exception when duplicate_object then null; end $$;
+
+-- Quem pode escolher de novo agora: 'deu' (quem deu o presente, no prazo da troca),
+-- 'recebeu' (plano B, depois do prazo) ou null
+create or replace function public.ao_reescolha(p_ano int, p_user uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select case
+           when p.quem = p_user and now() < p.troca_ate then 'deu'
+           when p.tirou = p_user and now() >= p.troca_ate then 'recebeu'
+         end
+    from public.ao_pares p
+   where p.ano = p_ano and p.troca_status = 'aprovada' and p.jogo is null
+     and (p.quem = p_user or p.tirou = p_user)
+     and public.ao_fase(p_ano) = 'encerrado'
+     and not public.ao_edicao_passada(p_ano)
+   order by (p.quem = p_user) desc
+   limit 1;
+$$;
+
+create or replace function public.ao_pedir_troca(p_ano int, p_motivo text, p_texto text)
+returns void language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid(); e public.ao_edicoes; n int;
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  select * into e from public.ao_edicoes where ano = p_ano;
+  if e.fase is distinct from 'encerrado' then raise exception 'A troca só abre depois da revelação.'; end if;
+  if now() > e.encerrado_em + interval '7 days' then
+    raise exception 'O prazo para pedir troca (7 dias depois da revelação) acabou.';
+  end if;
+  if p_motivo not in ('zerado', 'nao_roda', 'outro') then raise exception 'Motivo inválido.'; end if;
+  if char_length(coalesce(p_texto, '')) > 300 then raise exception 'Texto grande demais.'; end if;
+  if p_motivo = 'outro' and public.ao_limpo(p_texto) is null then
+    raise exception 'Conte o motivo da troca.';
+  end if;
+  update public.ao_pares
+     set troca_status = 'pedida', troca_motivo = p_motivo,
+         troca_texto = coalesce(public.ao_limpo(p_texto), ''), troca_pedida_em = now()
+   where ano = p_ano and tirou = eu and jogo is not null and troca_status is null;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Não dá para pedir troca (já pediu antes ou não tem jogo).'; end if;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_cancelar_troca(p_ano int)
+returns void language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid(); n int;
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  update public.ao_pares
+     set troca_status = null, troca_motivo = null, troca_texto = '', troca_pedida_em = null
+   where ano = p_ano and tirou = eu and troca_status = 'pedida';
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Não há pedido de troca para cancelar.'; end if;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_decidir_troca(p_ano int, p_tirou uuid, p_aprovar boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  if public.ao_fase(p_ano) is distinct from 'encerrado' then raise exception 'Só depois da revelação.'; end if;
+  if p_aprovar then
+    update public.ao_pares
+       set troca_status = 'aprovada', troca_ate = now() + interval '7 days',
+           jogo_antigo = jogo, capa_antiga = capa, capa_antiga_pasta = capa_pasta,
+           jogo = null, capa = null, capa_pasta = 'ao-capas', nota = '', prints = '{}',
+           escolhido_em = null, status = 'nao_comecou', status_em = now()
+     where ano = p_ano and tirou = p_tirou and troca_status = 'pedida';
+  else
+    update public.ao_pares set troca_status = 'recusada'
+     where ano = p_ano and tirou = p_tirou and troca_status = 'pedida';
+  end if;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Esse pedido de troca não existe mais.'; end if;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+revoke execute on function public.ao_salvar_extras(int, text, text), public.ao_reescolha(int, uuid),
+  public.ao_pedir_troca(int, text, text), public.ao_cancelar_troca(int),
+  public.ao_decidir_troca(int, uuid, boolean) from public, anon;
+grant execute on function public.ao_salvar_extras(int, text, text), public.ao_reescolha(int, uuid),
+  public.ao_pedir_troca(int, text, text), public.ao_cancelar_troca(int),
+  public.ao_decidir_troca(int, uuid, boolean) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)
