@@ -249,6 +249,44 @@ begin
   return null;
 end $$;
 
+-- ⏳ O admin liberou a lista de quem falta escolher: posta os nomes (sem marcar ninguém)
+create or replace function ao_bot.ao_pendentes() returns trigger
+language plpgsql security definer set search_path = public, ao_bot as $$
+declare nomes text; n int;
+begin
+  begin
+    if not coalesce((to_jsonb(new) ->> 'mostrar_pendentes')::boolean, false)
+       or coalesce((to_jsonb(old) ->> 'mostrar_pendentes')::boolean, false)
+       or new.fase <> 'sorteado' then
+      return null;
+    end if;
+    -- ligar e desligar várias vezes seguidas não repete o aviso na mesma hora
+    if not ao_bot.primeira_vez(format('pendentes-%s-%s', new.ano,
+             to_char(now() at time zone 'America/Sao_Paulo', 'YYYYMMDDHH24'))) then
+      return null;
+    end if;
+    select count(*), string_agg('• ' || ao_bot.nick(p.quem), E'\n' order by ao_bot.nick(p.quem))
+      into n, nomes
+      from public.ao_pares p where p.ano = new.ano and p.jogo is null;
+    if n = 0 then return null; end if;
+    perform ao_bot.enviar(ao_bot.embed(
+      format('⏳ Ainda falta%s escolher o jogo (%s)', case when n > 1 then 'm' else '' end, n),
+      nomes || E'\n\n' ||
+        case when new.escolha_ate is not null
+             then format('A escolha vai até **%s**. Bora escolher!', ao_bot.quando(new.escolha_ate))
+             else 'Bora escolher!' end,
+      16765503, ''));
+  exception when others then
+    raise warning 'Discord: %', sqlerrm;
+  end;
+  return null;
+end $$;
+
+drop trigger if exists ao_bot_pendentes on public.ao_edicoes;
+create trigger ao_bot_pendentes
+  after update on public.ao_edicoes
+  for each row execute function ao_bot.ao_pendentes();
+
 drop trigger if exists ao_bot_edicao on public.ao_edicoes;
 create trigger ao_bot_edicao
   after insert or update on public.ao_edicoes
