@@ -250,7 +250,7 @@ begin
     if public.ao_fase(p_ano) is distinct from 'sorteado' then
       raise exception 'Agora não é a fase de escolher o jogo.';
     end if;
-    if not public.ao_escolha_aberta(p_ano) then
+    if not public.ao_escolha_aberta(p_ano) and not public.ao_troca_previa_aberta(p_ano, eu) then
       raise exception 'O prazo para escolher o jogo acabou. Fale com o admin.';
     end if;
   end if;
@@ -498,6 +498,9 @@ begin
   -- fica com a última corrente sorteada mesmo.
 
   delete from public.ao_pares where ano = p_ano;
+  if to_regclass('public.ao_trocas_previas') is not null then
+    execute 'delete from public.ao_trocas_previas where ano = $1' using p_ano;
+  end if;
   insert into public.ao_pares (ano, quem, tirou, ordem)
   select p_ano, perm[g], perm[(g % n) + 1], g from generate_series(1, n) as g;
 
@@ -516,6 +519,9 @@ begin
     raise exception 'Alguém já escolheu o jogo. Não dá mais para desfazer.';
   end if;
   delete from public.ao_pares where ano = p_ano;
+  if to_regclass('public.ao_trocas_previas') is not null then
+    execute 'delete from public.ao_trocas_previas where ano = $1' using p_ano;
+  end if;
   update public.ao_edicoes set fase = 'inscricao', sorteado_em = null where ano = p_ano;
 end;
 $$;
@@ -616,7 +622,7 @@ declare
 begin
   return eu is not null and v_ano is not null
      and nome ~ ('^' || v_ano || '/' || eu || '/[a-z0-9-]{8,64}\.(webp|jpg|png)$')
-     and ((public.ao_escolha_aberta(v_ano)
+     and (((public.ao_escolha_aberta(v_ano) or public.ao_troca_previa_aberta(v_ano, eu))
            and exists (select 1 from public.ao_pares p where p.ano = v_ano and p.quem = eu and p.jogo is null))
           or public.ao_reescolha(v_ano, eu) is not null)
      and (select count(*) from storage.objects o
@@ -641,7 +647,7 @@ declare eu uuid := auth.uid();
 begin
   return eu is not null
      and split_part(nome, '/', 2) = eu::text
-     and not exists (select 1 from public.ao_pares where capa = nome or capa_antiga = nome);
+     and not exists (select 1 from public.ao_pares where capa = nome or capa_antiga = nome or capa_previa = nome);
 end;
 $$;
 
@@ -949,6 +955,8 @@ begin
   -- elo sorteado ao acaso entre quem ainda não escolheu o jogo
   select * into x from public.ao_pares
    where ano = p_ano and jogo is null
+     and not exists (select 1 from public.ao_trocas_previas t
+                      where t.ano = p_ano and t.quem = ao_pares.quem and t.status = 'aprovada')
    order by random() limit 1
    for update;
   if not found then
@@ -1112,6 +1120,111 @@ revoke execute on function public.ao_salvar_extras(int, text, text), public.ao_r
 grant execute on function public.ao_salvar_extras(int, text, text), public.ao_reescolha(int, uuid),
   public.ao_pedir_troca(int, text, text), public.ao_cancelar_troca(int),
   public.ao_decidir_troca(int, uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6i) Troca ANTES da revelação (quem deu o presente pede para trocar)
+--   O admin aprova vendo só QUEM pediu e o motivo: nem o jogo nem quem
+--   a pessoa tirou (a tabela de pedidos não guarda nada disso).
+--   Uma troca por pessoa. Aprovada: escolhe de novo até o fim da escolha,
+--   ou até 48h depois da aprovação se o prazo já estiver perto/passado.
+-- ---------------------------------------------------------------------
+create table if not exists public.ao_trocas_previas (
+  ano         int  not null references public.ao_edicoes(ano) on delete cascade,
+  quem        uuid not null references public.perfis(id) on delete cascade,
+  motivo      text not null check (motivo in ('zerado', 'nao_roda')),
+  status      text not null default 'pedida' check (status in ('pedida', 'aprovada', 'recusada')),
+  pedido_em   timestamptz not null default now(),
+  decidido_em timestamptz,
+  ate         timestamptz,
+  primary key (ano, quem)
+);
+alter table public.ao_trocas_previas enable row level security;
+drop policy if exists "troca previa propria ou admin" on public.ao_trocas_previas;
+create policy "troca previa propria ou admin" on public.ao_trocas_previas
+  for select to authenticated using (quem = auth.uid() or public.eh_admin());
+revoke all on public.ao_trocas_previas from anon, authenticated;
+grant select on public.ao_trocas_previas to authenticated;
+
+-- jogo que foi trocado antes da revelação (aparece depois de revelar)
+alter table public.ao_pares add column if not exists jogo_previo text;
+alter table public.ao_pares add column if not exists capa_previa text;
+alter table public.ao_pares add column if not exists capa_previa_pasta text;
+
+create or replace function public.ao_troca_previa_aberta(p_ano int, p_user uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select t.status = 'aprovada' and (t.ate is null or now() < t.ate)
+                     from public.ao_trocas_previas t
+                    where t.ano = p_ano and t.quem = p_user), false)
+     and public.ao_fase(p_ano) = 'sorteado';
+$$;
+
+create or replace function public.ao_pedir_troca_previa(p_ano int, p_motivo text)
+returns void language plpgsql security definer set search_path = public as $$
+declare eu uuid := auth.uid();
+begin
+  if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  perform 1 from public.ao_edicoes where ano = p_ano for share;
+  if public.ao_fase(p_ano) is distinct from 'sorteado' then
+    raise exception 'Só dá para pedir troca antes da revelação.';
+  end if;
+  if p_motivo not in ('zerado', 'nao_roda') then raise exception 'Motivo inválido.'; end if;
+  if not exists (select 1 from public.ao_pares where ano = p_ano and quem = eu and jogo is not null) then
+    raise exception 'Você ainda não escolheu o jogo.';
+  end if;
+  if exists (select 1 from public.ao_trocas_previas where ano = p_ano and quem = eu) then
+    raise exception 'Você já usou o seu pedido de troca.';
+  end if;
+  insert into public.ao_trocas_previas (ano, quem, motivo) values (p_ano, eu, p_motivo);
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_cancelar_troca_previa(p_ano int)
+returns void language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if auth.uid() is null then raise exception 'Entre com o Discord primeiro.'; end if;
+  delete from public.ao_trocas_previas where ano = p_ano and quem = auth.uid() and status = 'pedida';
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Não há pedido de troca para cancelar.'; end if;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+create or replace function public.ao_decidir_troca_previa(p_ano int, p_quem uuid, p_aprovar boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare e public.ao_edicoes; v_ate timestamptz; n int;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  select * into e from public.ao_edicoes where ano = p_ano for update;
+  if e.fase is distinct from 'sorteado' then raise exception 'Só antes da revelação.'; end if;
+  if not exists (select 1 from public.ao_trocas_previas where ano = p_ano and quem = p_quem and status = 'pedida') then
+    raise exception 'Esse pedido de troca não existe mais.';
+  end if;
+  if not p_aprovar then
+    update public.ao_trocas_previas set status = 'recusada', decidido_em = now()
+     where ano = p_ano and quem = p_quem;
+  else
+    -- prazo para escolher de novo: o da edição, mas nunca menos que 48h a partir de agora
+    v_ate := case when e.escolha_ate is null then null
+                  else greatest(e.escolha_ate, now() + interval '48 hours') end;
+    update public.ao_pares
+       set jogo_previo = jogo, capa_previa = capa, capa_previa_pasta = capa_pasta,
+           jogo = null, capa = null, capa_pasta = 'ao-capas', nota = '', prints = '{}', escolhido_em = null
+     where ano = p_ano and quem = p_quem and jogo is not null;
+    get diagnostics n = row_count;
+    if n = 0 then raise exception 'Essa pessoa não tem jogo escolhido.'; end if;
+    update public.ao_trocas_previas set status = 'aprovada', decidido_em = now(), ate = v_ate
+     where ano = p_ano and quem = p_quem;
+  end if;
+  update public.ao_edicoes set versao = versao + 1 where ano = p_ano;
+end;
+$$;
+
+revoke execute on function public.ao_troca_previa_aberta(int, uuid), public.ao_pedir_troca_previa(int, text),
+  public.ao_cancelar_troca_previa(int), public.ao_decidir_troca_previa(int, uuid, boolean) from public, anon;
+grant execute on function public.ao_troca_previa_aberta(int, uuid), public.ao_pedir_troca_previa(int, text),
+  public.ao_cancelar_troca_previa(int), public.ao_decidir_troca_previa(int, uuid, boolean) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 7) Tempo real: só tabelas que já são públicas (fase e inscritos)

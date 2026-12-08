@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208b";
+const VERSAO = "20261208c";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -23,6 +23,7 @@ let participantes = [];
 let pares = []; // antes de encerrar: só a sua linha; depois: todas
 let sugestoes = []; // antes de encerrar: só as suas; depois: todas
 let pedidosEntrada = []; // pedidos de quem chegou depois do sorteio (o seu, ou todos para o admin)
+let trocasPrevias = []; // pedidos de troca antes da revelação (o seu, ou todos para o admin)
 let contagem = null; // { participantes, escolheram }
 let souAdmin = false;
 let carregou = false;
@@ -637,6 +638,7 @@ async function buscarEdicao() {
 
 // Pares com os campos novos; se o setup ainda for antigo, tenta com menos colunas
 const NIVEIS_PARES = [
+  ",nota,prints,capa_pasta,trocado_em,troca_status,troca_motivo,troca_texto,troca_ate,jogo_antigo,escolheu_sozinho,jogo_previo",
   ",nota,prints,capa_pasta,trocado_em,troca_status,troca_motivo,troca_texto,troca_ate,jogo_antigo,escolheu_sozinho",
   ",nota,prints,capa_pasta,trocado_em",
   ",nota,prints,capa_pasta",
@@ -728,7 +730,8 @@ async function carregarTudo() {
     npr = [],
     nsg = [],
     nct = null,
-    nped = [];
+    nped = [],
+    ntp = [];
 
   if (novaEdicao) {
     const ano = novaEdicao.ano;
@@ -751,9 +754,15 @@ async function carregarTudo() {
       session && novaEdicao.fase === "sorteado"
         ? sb.from("ao_pedidos").select("user_id,plataformas,gosta,evita,pedido_em").eq("ano", ano).order("pedido_em")
         : null;
+    const trPrev =
+      session && novaEdicao.fase === "sorteado"
+        ? sb.from("ao_trocas_previas").select("quem,motivo,status,ate,pedido_em").eq("ano", ano).order("pedido_em")
+        : null;
     const [p, pr, sg, ct] = await Promise.all(pedidos);
     const pe = pedEntrada ? await pedEntrada : null;
     nped = pe && !pe.error ? pe.data || [] : [];
+    const tp = trPrev ? await trPrev : null;
+    ntp = tp && !tp.error ? tp.data || [] : [];
     if (p.error) console.error(p.error);
     np = p.data || [];
     if (pr) npr = pr.data || [];
@@ -769,6 +778,7 @@ async function carregarTudo() {
     const ids = new Set(np.map((x) => x.user_id));
     npr.forEach((x) => (ids.add(x.quem), ids.add(x.tirou)));
     nped.forEach((x) => ids.add(x.user_id));
+    ntp.forEach((x) => ids.add(x.quem));
     const faltam = [...ids].filter((id) => !perfis[id]);
     if (faltam.length) {
       const r = await sb.from("perfis").select("id,nick,avatar").in("id", faltam);
@@ -789,6 +799,7 @@ async function carregarTudo() {
   pares = npr;
   sugestoes = nsg;
   pedidosEntrada = nped;
+  trocasPrevias = ntp;
   contagem = nct;
   carregou = true;
   ultimaVersao = edicao ? `${edicao.fase}:${edicao.versao ?? ""}` : "";
@@ -2206,13 +2217,23 @@ function cartaoSorteio() {
   corpo.append(esq);
 
   const dir = el("div", "escolha");
+  const previa = trocasPrevias.find((t) => t.quem === meuId());
+  const reescolha = previa && previa.status === "aprovada" && !meu.jogo && (!previa.ate || Date.now() < new Date(previa.ate));
   if (meu.jogo) {
     dir.append(
       imgCapa(meu.capa, meu.jogo, "media"),
       el("p", "eyebrow", "Seu jogo escolhido"),
       el("h3", "jogo-nome", meu.jogo),
       el("p", "hint", "Confirmado e travado. Ninguém vê até a revelação."),
+      blocoTrocaPrevia(previa, meu),
     );
+  } else if (reescolha) {
+    dir.append(
+      el("div", "capa media vazia-escolha", "🔁"),
+      el("p", null, `Troca aprovada! Escolha outro jogo no lugar de ${meu.jogo_previo || "o anterior"}.`),
+      botao("Escolher outro jogo", "primario", () => abrirEscolha(meu.tirou)),
+    );
+    if (previa.ate) dir.append(el("p", "hint", "Até " + textoData(previa.ate)));
   } else if (!escolhaAberta()) {
     dir.append(
       el("div", "capa media vazia-escolha fechada", "🔒"),
@@ -2254,6 +2275,107 @@ const DIAS_TROCA = 7;
 
 function prazoTroca() {
   return edicao && edicao.encerrado_em ? new Date(edicao.encerrado_em).getTime() + DIAS_TROCA * 86_400_000 : 0;
+}
+
+// Antes da revelação: quem deu o presente pede para trocar o jogo escolhido.
+// O admin vê só quem pediu e o motivo (nem o jogo, nem quem a pessoa tirou).
+function blocoTrocaPrevia(previa, meu) {
+  const box = el("div", "troca");
+  if (previa && previa.status === "pedida") {
+    box.append(
+      el("p", "troca-aviso", `⏳ Você pediu troca (${MOTIVOS_TROCA[previa.motivo]}). Esperando o admin.`),
+      botaoCancelar(async () => {
+        if (await chamar("ao_cancelar_troca_previa", { p_ano: edicao.ano }, "Pedido de troca cancelado.")) carregar();
+      }, "Cancelar pedido de troca"),
+    );
+    return box;
+  }
+  if (previa && previa.status === "recusada") {
+    box.append(el("p", "hint", "O admin recusou a troca: esse continua sendo o jogo."));
+    return box;
+  }
+  if (previa || !nivelTroca() || nivelPares !== 0) return box; // já usou a troca (ou setup antigo)
+  const abrir = botao("Solicitar troca", "ghost pequeno", () => {
+    abrir.remove();
+    const f = el("form", "form-troca");
+    f.noValidate = true;
+    let motivo = null;
+    const motivos = el("div", "segmentado");
+    [
+      ["zerado", "A pessoa já zerou"],
+      ["nao_roda", "Não roda para ela"],
+    ].forEach(([k, t]) => {
+      const b = botao(t, k, () => {
+        motivo = k;
+        motivos.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        ok.disabled = false;
+      });
+      motivos.append(b);
+    });
+    const ok = botao("Solicitar troca", "primario");
+    ok.type = "submit";
+    ok.disabled = true;
+    f.append(
+      el(
+        "p",
+        "hint",
+        "Só se você descobriu que a pessoa já zerou ou que o jogo não roda para ela. O admin vê só que você pediu e o motivo: nem o jogo, nem quem você tirou. Dá para pedir uma vez só.",
+      ),
+      motivos,
+    );
+    const acoes = el("div", "acoes");
+    acoes.append(botaoCancelar(() => render(true)), ok);
+    f.append(acoes);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const certeza = await pergunta(
+        "Solicitar troca mesmo?",
+        "A troca é só para quando a pessoa já zerou o jogo ou ele não roda para ela. Não vale trocar porque mudou de ideia. Se o admin aprovar, você escolhe outro jogo; o atual sai da escolha.",
+        { ok: "Solicitar troca", icone: "🔁" },
+      );
+      if (!certeza) return;
+      if (await chamar("ao_pedir_troca_previa", { p_ano: edicao.ano, p_motivo: motivo }, "Pedido de troca enviado!")) carregar();
+    };
+    box.append(f);
+  });
+  box.append(abrir);
+  return box;
+}
+
+// Admin: pedidos de troca antes da revelação (sem jogo e sem par)
+function painelTrocasPrevias() {
+  const box = el("div", "pedidos-entrada");
+  const pedidas = trocasPrevias.filter((t) => t.status === "pedida");
+  box.append(el("h3", "mini", `Pedidos de troca de jogo (${pedidas.length})`));
+  if (!pedidas.length) {
+    box.append(el("p", "hint", "Ninguém pediu. Quem já escolheu pode solicitar troca uma vez, se a pessoa já zerou ou o jogo não roda."));
+    return box;
+  }
+  const ul = el("ul", "lista-admin");
+  pedidas.forEach((t) => {
+    const li = el("li");
+    li.append(pessoa(t.quem), el("span", "hint", MOTIVOS_TROCA[t.motivo]));
+    const bts = el("span", "pedido-botoes");
+    bts.append(
+      botao("Aprovar", "primario", async () => {
+        const ok = await pergunta(
+          `Aprovar a troca de ${perfil(t.quem).nick}?`,
+          "O jogo atual sai da escolha e a pessoa escolhe outro até o fim da escolha (ou em 48h, se o prazo já estiver acabando). Você não vê o jogo nem quem ela tirou.",
+          { ok: "Aprovar", icone: "🔁" },
+        );
+        if (ok && (await chamar("ao_decidir_troca_previa", { p_ano: edicao.ano, p_quem: t.quem, p_aprovar: true }, "Troca aprovada.")))
+          carregar();
+      }),
+      botaoCancelar(async () => {
+        if (await chamar("ao_decidir_troca_previa", { p_ano: edicao.ano, p_quem: t.quem, p_aprovar: false }, "Troca recusada."))
+          carregar();
+      }, "Recusar", "ghost perigo"),
+    );
+    li.append(bts);
+    ul.append(li);
+  });
+  box.append(ul);
+  return box;
 }
 
 // Quem recebeu: pedir troca ("já zerei" / "não roda") ou ver como está o pedido
@@ -2322,7 +2444,7 @@ function blocoTroca(p) {
   return box;
 }
 function nivelTroca() {
-  return nivelPares === 0;
+  return nivelPares <= 1;
 }
 
 // Troca aprovada e ainda sem jogo novo: quem deu escolhe; passou o prazo, quem recebeu escolhe sozinho
@@ -2739,6 +2861,7 @@ function cartaoPar(p, grande, fase = "tudo") {
     const j = el("div", "par-jogo" + (grande && etapaNova ? " aparece" : ""));
     j.append(imgCapa(p.capa, p.jogo, grande ? "grande" : "pequena"), el("h3", "jogo-nome", p.jogo));
     if (/(^|[^0-9])3([^0-9]|$)|\bIII\b/i.test(p.jogo)) j.append(el("p", "hint tres", "Pelo menos alguém lançou o 3."));
+    if (grande && p.jogo_previo) j.append(el("p", "hint troca-era", `🔁 Trocou antes da revelação (era ${p.jogo_previo})`));
     if (grande) j.append(extrasDoJogo(p));
     c.append(j);
   } else {
@@ -2872,6 +2995,7 @@ function cartaoProgresso(p, meu) {
     el("h3", "jogo-nome", p.jogo),
     el("p", "hint", p.escolheu_sozinho ? "escolhido por quem recebeu (troca)" : "escolhido por " + perfil(p.quem).nick),
   );
+  if (p.jogo_previo) t.append(el("p", "hint troca-era", `🔁 Trocou antes da revelação (era ${p.jogo_previo})`));
   if (p.jogo_antigo) t.append(el("p", "hint troca-era", `🔁 Trocado: era ${p.jogo_antigo}`));
   if (meu) t.append(extrasDoJogo(p));
   if (meu && !edicaoAcabou(edicao)) t.append(seletorStatus(p.status));
@@ -3472,7 +3596,7 @@ function viewAdmin() {
       if (contagem && contagem.escolheram === 0)
         acoes.append(botao("Desfazer sorteio", "ghost perigo", desfazerSorteio));
       c.append(acoes, barraContagem());
-      c.append(painelPedidos());
+      c.append(painelPedidos(), painelTrocasPrevias());
     }
 
     if (edicao.fase === "encerrado") {
