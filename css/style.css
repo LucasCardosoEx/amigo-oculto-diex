@@ -1620,3 +1620,7 @@ details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
 .lista-troca li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pedido-troca { align-items: flex-start; }
 .pedido-troca p { margin: 4px 0 0; }
+
+/* links com o ícone do site */
+.link-site { display: inline-flex; align-items: center; gap: 5px; vertical-align: -2px; }
+.site-icone { width: 14px; height: 14px; flex: none; }

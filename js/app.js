@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208a";
+const VERSAO = "20261208b";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -462,6 +462,33 @@ async function prepararPrint(arquivo) {
   return blob;
 }
 
+// Sites conhecidos: ícone oficial (Simple Icons, CC0, no próprio site) e um nome curto
+const SITES = [
+  [/(^|\.)notion\.(so|site)$/, "notion", "Notion"],
+  [/^docs\.google\.com$/, "googlesheets", "Planilha", /^\/spreadsheets/],
+  [/^docs\.google\.com$/, "googledocs", "Documento", /^\/document/],
+  [/^(drive|docs)\.google\.com$/, "googledrive", "Google Drive"],
+  [/(^|\.)(steamcommunity\.com|steampowered\.com)$/, "steam", "Steam"],
+  [/(^|\.)backloggd\.com$/, "link", "Backloggd"],
+  [/(^|\.)howlongtobeat\.com$/, "link", "HowLongToBeat"],
+  [/(^|\.)airtable\.com$/, "airtable", "Airtable"],
+  [/(^|\.)trello\.com$/, "trello", "Trello"],
+  [/(^|\.)obsidian\.md$/, "obsidian", "Obsidian"],
+  [/(^|\.)github\.com$/, "github", "GitHub"],
+  [/(^|\.)myanimelist\.net$/, "myanimelist", "MyAnimeList"],
+  [/(^|\.)letterboxd\.com$/, "letterboxd", "Letterboxd"],
+];
+function siteDoLink(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    const s = SITES.find(([h, , , cam]) => h.test(host) && (!cam || cam.test(u.pathname)));
+    return s ? { icone: s[1], nome: s[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
 // Texto com links https clicáveis (sem HTML do usuário)
 function textoComLinks(texto, classe = "nota-jogo", tag = "p") {
   const p = el(tag, classe);
@@ -469,7 +496,14 @@ function textoComLinks(texto, classe = "nota-jogo", tag = "p") {
     .split(/(https:\/\/[^\s<>"]+)/g)
     .forEach((parte, k) => {
       if (k % 2) {
-        const a = el("a", null, parte.replace(/^https:\/\/(www\.)?/, "").slice(0, 60));
+        const site = siteDoLink(parte);
+        const a = el("a", "link-site", site ? site.nome : parte.replace(/^https:\/\/(www\.)?/, "").slice(0, 60));
+        const ic = el("img", "site-icone");
+        ic.src = `img/sites/${site ? site.icone : "link"}.svg`;
+        ic.alt = "";
+        ic.width = ic.height = 14;
+        a.prepend(ic);
+        a.title = parte;
         a.href = parte;
         a.target = "_blank";
         a.rel = "noopener noreferrer nofollow";
@@ -2245,7 +2279,7 @@ function blocoTroca(p) {
     f.noValidate = true;
     const motivos = el("div", "segmentado");
     let motivo = null;
-    Object.entries(MOTIVOS_TROCA).forEach(([k, t]) => {
+    Object.entries(MOTIVOS_TROCA).filter(([k]) => k !== "outro").forEach(([k, t]) => {
       const b = botao(t[0].toUpperCase() + t.slice(1), k, () => {
         motivo = k;
         motivos.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
@@ -2259,11 +2293,11 @@ function blocoTroca(p) {
     txt.placeholder = "Conte rapidinho (ex.: zerei em 2023 / meu PC não tem placa de vídeo)";
     const ok = botao("Pedir troca", "primario");
     ok.type = "submit";
-    const validar = () => (ok.disabled = !motivo || (motivo === "outro" && !txt.value.trim()));
+    const validar = () => (ok.disabled = !motivo);
     txt.oninput = validar;
     validar();
     f.append(
-      el("p", "hint", `Dá para pedir só uma vez, até ${textoData(new Date(prazoTroca()).toISOString())}. Se o admin aprovar, ${perfil(p.quem).nick} escolhe outro jogo em até ${DIAS_TROCA} dias.`),
+      el("p", "hint", `Só se você já zerou ou não roda mesmo. Dá para pedir só uma vez, até ${textoData(new Date(prazoTroca()).toISOString())}. Se o admin aprovar, ${perfil(p.quem).nick} escolhe outro jogo em até ${DIAS_TROCA} dias.`),
       motivos,
       txt,
     );
@@ -2272,6 +2306,12 @@ function blocoTroca(p) {
     f.append(acoes);
     f.onsubmit = async (e) => {
       e.preventDefault();
+      const certeza = await pergunta(
+        "Pedir troca mesmo?",
+        "A troca é só para quando você já zerou o jogo ou ele realmente não roda. Não vale pedir porque não curtiu a escolha: faz parte da brincadeira jogar o que te deram 😉 Dá para pedir uma vez só.",
+        { ok: motivo === "zerado" ? "Já zerei, pedir troca" : "Não roda, pedir troca", icone: "🔁" },
+      );
+      if (!certeza) return;
       if (await chamar("ao_pedir_troca", { p_ano: edicao.ano, p_motivo: motivo, p_texto: txt.value }, "Pedido de troca enviado!"))
         carregar();
     };
