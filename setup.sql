@@ -982,16 +982,18 @@ grant execute on function public.ao_pedir_entrada(int, text, text, text), public
   public.ao_recusar_pedido(int, uuid), public.ao_encaixar(int, uuid) to authenticated;
 
 -- ---------------------------------------------------------------------
--- 6g) Ajuda para quem escolhe: jogos que a pessoa já zerou e o que ela roda
+-- 6g) Ajuda para quem escolhe: jogos que a pessoa já zerou
 -- ---------------------------------------------------------------------
 alter table public.ao_participantes add column if not exists zerados text not null default '';
-alter table public.ao_participantes add column if not exists maquina text not null default '';
+-- o campo "no que roda" saiu: remove a coluna e a função antiga (se já tinham sido criadas)
+alter table public.ao_participantes drop column if exists maquina;
+drop function if exists public.ao_salvar_extras(int, text, text);
 do $$ begin
-  alter table public.ao_participantes add constraint ao_participantes_extras_tam
-    check (char_length(zerados) <= 500 and char_length(maquina) <= 200);
+  alter table public.ao_participantes add constraint ao_participantes_zerados_tam
+    check (char_length(zerados) <= 500);
 exception when duplicate_object then null; end $$;
 
-create or replace function public.ao_salvar_extras(p_ano int, p_zerados text, p_maquina text)
+create or replace function public.ao_salvar_extras(p_ano int, p_zerados text)
 returns void language plpgsql security definer set search_path = public as $$
 declare eu uuid := auth.uid(); n int;
 begin
@@ -999,12 +1001,9 @@ begin
   if public.ao_fase(p_ano) not in ('inscricao', 'sorteado') then
     raise exception 'Depois da revelação não dá mais para mudar.';
   end if;
-  if char_length(coalesce(p_zerados, '')) > 500 or char_length(coalesce(p_maquina, '')) > 200 then
-    raise exception 'Texto grande demais.';
-  end if;
+  if char_length(coalesce(p_zerados, '')) > 500 then raise exception 'Texto grande demais.'; end if;
   update public.ao_participantes
-     set zerados = coalesce(public.ao_limpo(p_zerados), ''),
-         maquina = coalesce(public.ao_limpo(p_maquina), '')
+     set zerados = coalesce(public.ao_limpo(p_zerados), '')
    where ano = p_ano and user_id = eu;
   get diagnostics n = row_count;
   if n = 0 then raise exception 'Você não está participando desta edição.'; end if;
@@ -1114,10 +1113,10 @@ begin
 end;
 $$;
 
-revoke execute on function public.ao_salvar_extras(int, text, text), public.ao_reescolha(int, uuid),
+revoke execute on function public.ao_salvar_extras(int, text), public.ao_reescolha(int, uuid),
   public.ao_pedir_troca(int, text, text), public.ao_cancelar_troca(int),
   public.ao_decidir_troca(int, uuid, boolean) from public, anon;
-grant execute on function public.ao_salvar_extras(int, text, text), public.ao_reescolha(int, uuid),
+grant execute on function public.ao_salvar_extras(int, text), public.ao_reescolha(int, uuid),
   public.ao_pedir_troca(int, text, text), public.ao_cancelar_troca(int),
   public.ao_decidir_troca(int, uuid, boolean) to authenticated;
 

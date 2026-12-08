@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208c";
+const VERSAO = "20261208d";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -660,11 +660,11 @@ async function buscarPares(ano, extra = "") {
   }
 }
 
-let partExtras = true; // colunas zerados e maquina
+let partExtras = true; // coluna zerados
 async function buscarParticipantes(ano) {
   const q = (cols) => sb.from("ao_participantes").select(cols).eq("ano", ano).order("inscrito_em");
   if (partExtras) {
-    const r = await q("user_id,plataformas,gosta,evita,inscrito_em,zerados,maquina");
+    const r = await q("user_id,plataformas,gosta,evita,inscrito_em,zerados");
     if (!(r.error && /column|42703/i.test(r.error.message + r.error.code))) return r;
     partExtras = false;
   }
@@ -915,12 +915,11 @@ async function salvarInscricao(form) {
     },
     null,
   );
-  // jogos zerados e máquina (função nova; se o setup ainda for antigo, só ignora)
+  // jogos zerados (função nova; se o setup ainda for antigo, só ignora)
   if (r && form.zerados) {
     const { error } = await sb.rpc("ao_salvar_extras", {
       p_ano: edicao.ano,
       p_zerados: form.zerados.value,
-      p_maquina: form.maquina.value,
     });
     if (error && !/function|PGRST202/i.test(error.message + error.code)) toast(error.message, true);
   }
@@ -1198,11 +1197,6 @@ function abrirEscolha(tirou, modo = null, par = null) {
     if (alvo.zerados) {
       const p = textoComLinks(alvo.zerados, null);
       p.prepend(el("b", null, "Já zerou: "));
-      lem.append(p);
-    }
-    if (alvo.maquina) {
-      const p = el("p");
-      p.append(el("b", null, "Roda em: "), document.createTextNode(alvo.maquina));
       lem.append(p);
     }
     if (alvo.plataformas) {
@@ -1946,7 +1940,6 @@ function listaGostos(p, colunasFixas = false) {
   });
   // ajuda para quem escolhe (só aparece se a pessoa preencheu)
   if (p.zerados) dl.append(el("dt", null, "Já zerou"), textoComLinks(p.zerados, "zerados", "dd"));
-  if (p.maquina) dl.append(el("dt", null, "Roda em"), el("dd", null, p.maquina));
   return dl.childElementCount ? dl : el("p", "hint", "Ainda não preencheu o perfil.");
 }
 
@@ -2090,7 +2083,6 @@ const CAMPOS_PERFIL = [
 ];
 const CAMPOS_EXTRAS = [
   ["zerados", "Jogos que você já zerou", "Link da sua planilha, Backloggd ou Notion, ou os principais jogos", 500, true],
-  ["maquina", "No que roda (se joga no PC)", "Ex.: PC com RTX 3060, notebook sem placa de vídeo, Steam Deck", 200, false],
 ];
 
 function camposPerfil(f, meu, lista) {
