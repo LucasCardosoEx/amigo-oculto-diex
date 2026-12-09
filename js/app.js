@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208g";
+const VERSAO = "20261208h";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -945,6 +945,33 @@ async function salvarInscricao(form) {
   }
 }
 
+// Logout: encerra a sessão e RECARREGA a página do zero, para não sobrar nada da
+// conta anterior na memória (quem você tirou, jogo, prints, links assinados,
+// conexão de tempo real). Funciona mesmo se o servidor não responder.
+let saindo = false;
+async function deslogar() {
+  if (saindo) return;
+  saindo = true;
+  pararOst();
+  try {
+    await Promise.race([sb.auth.signOut({ scope: "local" }), new Promise((ok) => setTimeout(ok, 3000))]);
+  } catch (e) {
+    console.error(e);
+  }
+  // garante que a sessão salva sumiu deste navegador
+  try {
+    Object.keys(localStorage)
+      .filter((k) => /^sb-.*-auth-token/.test(k))
+      .forEach((k) => localStorage.removeItem(k));
+    sessionStorage.clear();
+  } catch {}
+  recarregarDoZero();
+}
+function recarregarDoZero() {
+  history.replaceState(null, "", location.pathname + location.search + "#/");
+  location.reload();
+}
+
 async function sair() {
   if (!(await pergunta("Cancelar inscrição?", "Você sai desta edição e suas listas de sugestões também são apagadas.", { ok: "Cancelar inscrição", perigo: true, icone: "🚪" })))
     return;
@@ -1878,7 +1905,7 @@ function renderConta() {
     box.append(
       avatar(meuId()),
       el("span", "conta-nick", perfil(meuId()).nick),
-      botao("Sair", "ghost", () => sb.auth.signOut()),
+      botao("Sair", "ghost", deslogar),
     );
   } else {
     box.append(botao("Entrar com Discord", "discord", entrar));
@@ -3956,7 +3983,14 @@ window.addEventListener("hashchange", () => {
   avisarOnline();
   document.addEventListener("visibilitychange", () => !document.hidden && avisarOnline());
 
-  sb.auth.onAuthStateChange(async (_evento, s) => {
+  sb.auth.onAuthStateChange(async (evento, s) => {
+    // saiu (por aqui, em outra aba ou porque a sessão expirou): recarrega do zero
+    if (!s && session && !saindo) {
+      saindo = true;
+      session = null;
+      recarregarDoZero();
+      return;
+    }
     const mudou = (s && s.user.id) !== meuId();
     session = s;
     if (!mudou) return;
