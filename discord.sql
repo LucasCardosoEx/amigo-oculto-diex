@@ -1,40 +1,5 @@
 -- =====================================================================
---  Amigo Oculto DiEx → avisos no Discord (webhook)
---  Mesmo esquema do DiEx Awards. Rode DEPOIS do setup.sql.
---
---  O que avisa (nada do sorteio vaza antes da revelação):
---   • Inscrições abertas, cronograma atualizado e inscrições encerradas
---   • Cada nova inscrição (com o perfil da pessoa, para lembrar das sugestões)
---   • Sorteio feito / desfeito
---   • Escolha dos jogos: lembrete 1 dia antes, "todo mundo escolheu" e
---     "escolha encerrada" (só contagem, sem nomes)
---   • Revelação: a lista completa de quem recebeu qual jogo
---   • Depois da revelação: quem começou, zerou (🥇 primeiro, ⚡ speedrun),
---     zerou depois do prazo ou desistiu
---   • Prazo para zerar: lembretes com 30, 7 e 1 dia, e o resumo final
---   • Resumo mensal (todo dia 1º), "corrente completa", aniversário da edição
---     e aviso 1 hora antes do sorteio
---   • Capa do jogo no aviso de "zerou" e o relatório em imagem (botão do admin)
---
---  Pode rodar de novo quantas vezes quiser (não apaga nada).
---
---  O LINK DO WEBHOOK NÃO FICA NESTE ARQUIVO. Depois de rodar este SQL,
---  rode SEPARADO, numa query nova (e não salve essa query):
---
---    select vault.create_secret('COLE_O_LINK_DO_WEBHOOK_AQUI', 'ao_discord_webhook');
---
---  Para trocar o link depois:
---    select vault.update_secret(
---      (select id from vault.secrets where name = 'ao_discord_webhook'),
---      'NOVO_LINK');
---
---  Testar (manda uma mensagem de teste no canal):
---    select ao_bot.testar();
---
---  Desligar tudo sem apagar:   update ao_bot.ajustes set ligado = false;
---  Religar:                    update ao_bot.ajustes set ligado = true;
---  Desligar só os avisos de status (zerou/jogando/desistiu):
---                              update ao_bot.ajustes set avisar_status = false;
+--  Amigo Oculto DiEx: avisos no Discord (webhook no vault: ao_discord_webhook)
 -- =====================================================================
 
 create extension if not exists pg_net with schema extensions;
@@ -683,16 +648,7 @@ $$;
 revoke execute on function public.ao_postar_relatorio(int, text) from public, anon;
 grant execute on function public.ao_postar_relatorio(int, text) to authenticated;
 
--- ---------------------------------------------------------------------
---  Mensagem de teste
--- ---------------------------------------------------------------------
-create or replace function ao_bot.testar() returns text
-language plpgsql security definer set search_path = public, ao_bot as $$
-begin
-  perform ao_bot.enviar(ao_bot.embed('👋 Amigo Oculto DiEx conectado!',
-    'Os avisos do sorteio, da revelação e de quem zerou vão aparecer aqui.', 16732013));
-  return 'Mensagem de teste enviada (se não aparecer em alguns segundos, confira o link do webhook).';
-end $$;
+drop function if exists ao_bot.testar();
 
 -- ninguém além do próprio banco chama essas funções
 revoke all on all functions in schema ao_bot from public;

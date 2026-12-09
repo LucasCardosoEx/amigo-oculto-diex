@@ -1,8 +1,6 @@
 // =====================================================================
 //  Tela de carregamento: imagens da galera passando + texto animado.
 //  Roda antes de todo o resto (é bem pequeno) e some quando o site carrega.
-//  Para trocar as imagens: coloque os arquivos em img/carregando/ e
-//  atualize a lista abaixo.
 // =====================================================================
 (function () {
   "use strict";

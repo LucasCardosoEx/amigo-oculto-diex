@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261208h";
+const VERSAO = "20261209a";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -55,10 +55,9 @@ function gravarLocal(chave, valor) {
 }
 
 // ---------------------------------------------------------------------
-//  Sons (troque os arquivos na pasta songs/ mantendo os nomes)
+//  Sons
 // ---------------------------------------------------------------------
 // Sons só em momentos marcantes (sem som de clique)
-const SONS = ["sorteio", "confirmar", "tambor", "revelar", "zerou", "jogando", "desistiu", "fase", "todos", "primeiro", "ultimodia", "hmm", "hl3", "resultado", "sugestao", "hover", "ost", "cancelar", "salvar"];
 const audios = {};
 const VOLUME = 0.28; // volume geral, fixo
 // multiplicador por som, calculado para todos soarem parecidos (o tambor um pouco mais alto)

@@ -1,14 +1,6 @@
 -- =====================================================================
---  AMIGO OCULTO DE JOGOS — DiEx
---  Supabase → SQL Editor → New query → cole TUDO → Run (de uma vez só).
---
---  Rode DEPOIS do base.sql (que cria perfis, admins e o login do Discord).
---  Pode rodar de novo sem perder dados. Quando o site ganhar novidades,
---  é só rodar este arquivo inteiro de novo: ele adiciona o que falta.
---
---  Regra geral de segurança: o site só LÊ as tabelas. Tudo que grava
---  (inscrição, sorteio, escolha do jogo, sugestões, status) passa por
---  funções do banco que conferem quem está pedindo e em que fase está.
+--  Amigo Oculto de Jogos DiEx: tabelas, regras e funções (depois do base.sql)
+--  O site só lê; tudo que grava passa por funções que conferem quem pede.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

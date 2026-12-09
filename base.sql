@@ -1,13 +1,5 @@
 -- =====================================================================
---  BASE — Amigo Oculto de Jogos DiEx (projeto novo do Supabase)
---  Rode PRIMEIRO. Depois rode o setup.sql.
---  Supabase → SQL Editor → New query → cole TUDO → Run.
---
---  Cria:
---   - perfis: nick e foto de quem entrou (sempre vindos do Discord)
---   - admins: quem pode abrir, sortear e encerrar
---   - eh_admin(): função que as regras usam para conferir o admin
---  Pode rodar de novo sem perder dados.
+--  Amigo Oculto de Jogos DiEx: perfis, admins e eh_admin()
 -- =====================================================================
 
 create table if not exists public.perfis (
