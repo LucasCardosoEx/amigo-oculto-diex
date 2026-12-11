@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211c";
+const VERSAO = "20261211d";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -3225,8 +3225,22 @@ async function carregarResultado(ano) {
   if (rotaAtual() === "resultados") render(true);
 }
 
+const ROTULO_ADMIN = {
+  zerado: "Zerou",
+  atrasado: "Zerou depois do prazo",
+  jogando: "Jogando",
+  desistiu: "Desistiu",
+  nao_comecou: "Não começou",
+};
+
 async function statusAdmin(ed, par, status) {
   if (par.status === status) return;
+  const ok1 = await pergunta(
+    `Mudar o status de ${perfil(par.tirou).nick}?`,
+    `${par.jogo}: de "${ROTULO_ADMIN[par.status] || par.status}" para "${ROTULO_ADMIN[status] || status}". O bot pode avisar no Discord.`,
+    { ok: "Mudar", perigo: status === "desistiu", icone: "🛠️" },
+  );
+  if (!ok1) return;
   const antes = par.status;
   par.status = status;
   render(true);
