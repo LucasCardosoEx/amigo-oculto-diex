@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211b";
+const VERSAO = "20261211c";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -3518,9 +3518,10 @@ async function salvarDatas(f) {
     "ao_definir_datas",
     {
       p_ano: edicao.ano,
-      p_inscricao_ate: doCampoData(f.inscricao_ate.value),
-      p_sorteio_em: doCampoData(f.sorteio_em.value),
-      p_escolha_ate: doCampoData(f.escolha_ate.value),
+      // depois da revelação só o prazo aparece; as outras datas ficam como estavam
+      p_inscricao_ate: f.inscricao_ate ? doCampoData(f.inscricao_ate.value) : edicao.inscricao_ate,
+      p_sorteio_em: f.sorteio_em ? doCampoData(f.sorteio_em.value) : edicao.sorteio_em,
+      p_escolha_ate: f.escolha_ate ? doCampoData(f.escolha_ate.value) : edicao.escolha_ate,
       p_prazo: f.prazo.value || null,
     },
     "Datas salvas.",
@@ -3544,6 +3545,24 @@ function campo(rotulo, nome, tipo, valor, dica) {
 
 function cartaoDatas() {
   const c = el("section", "cartao");
+  // edição revelada: só o prazo para zerar ainda importa
+  if (edicao.fase === "encerrado") {
+    c.append(el("h2", null, "Prazo para zerar"), el("p", "hint", "As outras datas já passaram. A próxima edição começa com datas novas."));
+    const f = el("form", "grade-datas");
+    f.noValidate = true;
+    f.append(campo("Zerar até", "prazo", "date", edicao.prazo, "Obrigatório"));
+    const acoes = el("div", "acoes");
+    const ok = semSom(botao("Salvar prazo", "primario"));
+    ok.type = "submit";
+    acoes.append(ok);
+    f.append(acoes);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      salvarDatas(f);
+    };
+    c.append(f);
+    return c;
+  }
   c.append(
     el("h2", null, "Datas"),
     el("p", "hint", "Horário de Brasília. Campo vazio = sem prazo, e a data não aparece para a galera. Inscrição e escolha fecham sozinhas no horário."),
