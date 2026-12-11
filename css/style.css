@@ -1642,3 +1642,7 @@ details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
 .motivo:has(input:checked) { border-color: var(--ouro); box-shadow: 0 0 0 2px var(--fita); }
 .motivos.escolhido .motivo-falta { display: none; }
 .motivo-falta { margin: 0; color: var(--ouro); }
+
+/* bot do Discord (admin) */
+.bot-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bot-topo h2 { margin: 0; }

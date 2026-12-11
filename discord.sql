@@ -77,6 +77,18 @@ do $$ begin
   end if;
 end $$;
 
+-- Edição nova fica em silêncio até o admin anunciar (pode ser teste)
+create or replace function ao_bot.anunciada(p_ano int) returns boolean
+language sql stable security definer set search_path = ao_bot as $$
+  select exists (select 1 from ao_bot.enviados where chave = 'abertura-' || p_ano);
+$$;
+do $$ begin
+  if ao_bot.primeira_vez('migracao-abertura') then
+    insert into ao_bot.enviados (chave)
+    select 'abertura-' || ano from public.ao_edicoes on conflict do nothing;
+  end if;
+end $$;
+
 create or replace function ao_bot.embed(titulo text, texto text, cor int, rota text default '')
 returns jsonb language plpgsql stable security definer set search_path = ao_bot as $$
 declare aj ao_bot.ajustes;
@@ -179,14 +191,8 @@ begin
   begin
     select count(*) into n from public.ao_participantes where ano = e.ano;
 
-    if tg_op = 'INSERT' then
-      perform ao_bot.enviar(ao_bot.embed(
-        format('🎁 Inscrições abertas: Amigo Oculto DiEx %s!', e.ano),
-        'Entre no site com o Discord, clique em **Participar** e conte do que você curte. '
-          || E'Depois do sorteio, cada um escolhe um jogo para quem tirou.\n\n'
-          || ao_bot.cronograma(e), 16732013));
-      return null;
-    end if;
+    -- abrir edição não posta nada: o anúncio sai pelo botão do admin
+    if tg_op = 'INSERT' or not ao_bot.anunciada(e.ano) then return null; end if;
 
     -- datas mudaram (sem mudar de fase)
     if old.fase = new.fase and (old.inscricao_ate, old.sorteio_em, old.escolha_ate, old.prazo)
@@ -242,7 +248,8 @@ language plpgsql security definer set search_path = public, ao_bot as $$
 declare nomes text; n int; ids jsonb; marcas text;
 begin
   begin
-    if not coalesce((to_jsonb(new) ->> 'mostrar_pendentes')::boolean, false)
+    if not ao_bot.anunciada(new.ano)
+       or not coalesce((to_jsonb(new) ->> 'mostrar_pendentes')::boolean, false)
        or coalesce((to_jsonb(old) ->> 'mostrar_pendentes')::boolean, false)
        or new.fase <> 'sorteado' then
       return null;
@@ -296,6 +303,7 @@ declare
   perfil text;
 begin
   begin
+    if not ao_bot.anunciada(new.ano) then return null; end if;
     if public.ao_fase(new.ano) = 'sorteado' then
       if ao_bot.primeira_vez(format('inscricao-%s-%s', new.ano, new.user_id)) then
         perform ao_bot.enviar(ao_bot.com_autor(ao_bot.embed(
@@ -469,7 +477,7 @@ declare
   n   int;
 begin
   select * into e from public.ao_edicoes order by ano desc limit 1;
-  if e is null then return; end if;
+  if e is null or not ao_bot.anunciada(e.ano) then return; end if;
   select count(*) into n from public.ao_participantes where ano = e.ano;
 
   -- 🎲 1 hora antes do sorteio (confere a cada 15 min)
@@ -657,6 +665,48 @@ end;
 $$;
 revoke execute on function public.ao_postar_relatorio(int, text) from public, anon;
 grant execute on function public.ao_postar_relatorio(int, text) to authenticated;
+
+-- 📣 Admin anuncia a edição (uma vez): a partir daí o bot avisa tudo dela
+create or replace function public.ao_anunciar_edicao(p_ano int)
+returns text language plpgsql security definer set search_path = public, ao_bot as $$
+declare aj ao_bot.ajustes; e public.ao_edicoes;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  select * into e from public.ao_edicoes where ano = p_ano;
+  if e is null then raise exception 'Essa edição não existe.'; end if;
+  select * into aj from ao_bot.ajustes where id = 1;
+  if aj is null or not aj.ligado then raise exception 'O bot está desligado. Ligue antes de anunciar.'; end if;
+  if not ao_bot.primeira_vez('abertura-' || p_ano) then raise exception 'Essa edição já foi anunciada.'; end if;
+  perform ao_bot.enviar(ao_bot.embed(
+    format('🎁 Inscrições abertas: Amigo Oculto DiEx %s!', e.ano),
+    'Entre no site com o Discord, clique em **Participar** e conte do que você curte. '
+      || E'Depois do sorteio, cada um escolhe um jogo para quem tirou.\n\n'
+      || ao_bot.cronograma(e), 16732013));
+  return 'Edição anunciada no Discord.';
+end;
+$$;
+
+-- estado do bot para o painel do admin (null para quem não é admin)
+create or replace function public.ao_bot_estado(p_ano int) returns jsonb
+language sql stable security definer set search_path = public, ao_bot as $$
+  select case when public.eh_admin() then jsonb_build_object(
+           'ligado', coalesce((select ligado from ao_bot.ajustes where id = 1), false),
+           'anunciada', ao_bot.anunciada(p_ano),
+           'resultado', ao_bot.resultado_postado(p_ano)) end;
+$$;
+
+create or replace function public.ao_ligar_bot(p_ligado boolean)
+returns void language plpgsql security definer set search_path = public, ao_bot as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  update ao_bot.ajustes set ligado = p_ligado where id = 1;
+end;
+$$;
+
+revoke execute on function public.ao_anunciar_edicao(int), public.ao_bot_estado(int), public.ao_ligar_bot(boolean)
+  from public, anon;
+grant execute on function public.ao_anunciar_edicao(int), public.ao_bot_estado(int), public.ao_ligar_bot(boolean)
+  to authenticated;
 
 -- 🛠️ Ajuste nas edições antigas (2024, 2025...): status, jogo ou quem escolheu
 create or replace function ao_bot.ao_ajuste_historico() returns trigger

@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211e";
+const VERSAO = "20261211f";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -3701,6 +3701,77 @@ async function encaixar(id) {
   }
 }
 
+// Bot do Discord: ligar/desligar e anunciar a edição (edição nova fica em silêncio até anunciar)
+let botEstado; // undefined = não carregou; null = setup antigo
+let botAno = null;
+async function carregarBotEstado() {
+  botAno = edicao.ano;
+  const { data, error } = await sb.rpc("ao_bot_estado", { p_ano: edicao.ano });
+  botEstado = error ? null : data;
+  if (rotaAtual() === "admin") render(true);
+}
+function cartaoBot() {
+  const c = el("section", "cartao bot-cartao");
+  if (botEstado === undefined || botAno !== edicao.ano) {
+    if (botEstado !== "carregando") {
+      botEstado = "carregando";
+      carregarBotEstado();
+    }
+    c.append(el("p", "hint", "Carregando o bot…"));
+    return c;
+  }
+  if (botEstado === "carregando") {
+    c.append(el("p", "hint", "Carregando o bot…"));
+    return c;
+  }
+  if (!botEstado) return el("span");
+  const { ligado, anunciada } = botEstado;
+  const topo = el("div", "bot-topo");
+  topo.append(
+    el("h2", null, "Bot do Discord"),
+    el("span", "pill " + (ligado ? "zerado" : "desistiu"), ligado ? "Ligado" : "Desligado"),
+  );
+  c.append(
+    topo,
+    el(
+      "p",
+      "hint",
+      (ligado ? "Avisos indo para o canal. " : "Nenhum aviso vai para o Discord enquanto estiver desligado. ") +
+        (anunciada
+          ? `A edição ${edicao.ano} já foi anunciada: o bot avisa tudo dela.`
+          : `A edição ${edicao.ano} ainda não foi anunciada: o bot fica quieto sobre ela (bom para testar).`),
+    ),
+  );
+  const a = el("div", "acoes");
+  a.append(
+    botao(ligado ? "Desligar bot" : "Ligar bot", ligado ? "ghost perigo" : "primario", async () => {
+      const ok = await pergunta(
+        ligado ? "Desligar o bot?" : "Ligar o bot?",
+        ligado
+          ? "Nenhum aviso vai para o Discord até você ligar de novo. O que acontecer enquanto isso não é mandado depois."
+          : "Os avisos voltam a ir para o canal a partir de agora.",
+        { ok: ligado ? "Desligar" : "Ligar", perigo: ligado, icone: "🤖" },
+      );
+      if (ok && (await chamar("ao_ligar_bot", { p_ligado: !ligado }, ligado ? "Bot desligado." : "Bot ligado.")))
+        carregarBotEstado();
+    }),
+  );
+  if (!anunciada)
+    a.append(
+      botao(`📣 Anunciar a edição ${edicao.ano}`, "primario", async () => {
+        const ok = await pergunta(
+          `Anunciar a edição ${edicao.ano}?`,
+          "Posta \"Inscrições abertas\" com o cronograma no Discord. Daí em diante o bot avisa inscrições, sorteio e prazos desta edição. Só dá para anunciar uma vez.",
+          { ok: "Anunciar", icone: "📣" },
+        );
+        if (ok && (await chamar("ao_anunciar_edicao", { p_ano: edicao.ano }, "Edição anunciada no Discord! 📣")))
+          carregarBotEstado();
+      }),
+    );
+  c.append(a);
+  return c;
+}
+
 function viewAdmin() {
   const app = $("#app");
   if (!souAdmin) {
@@ -3713,6 +3784,7 @@ function viewAdmin() {
   const onlineBox = el("div", "online-box");
   app.append(h, onlineBox);
   acompanharOnline(onlineBox);
+  if (edicao) app.append(cartaoBot());
 
   if (!colunasNovas)
     app.append(
