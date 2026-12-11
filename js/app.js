@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261209a";
+const VERSAO = "20261211a";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -2329,6 +2329,27 @@ function prazoTroca() {
   return edicao && edicao.encerrado_em ? new Date(edicao.encerrado_em).getTime() + DIAS_TROCA * 86_400_000 : 0;
 }
 
+// Motivo da troca: uma escolha só (rádio). O botão de pedir fica travado até escolher.
+let idMotivo = 0;
+function escolhaMotivo(opcoes, aoEscolher) {
+  const box = el("fieldset", "motivos");
+  box.append(el("legend", null, "Motivo da troca (escolha um)"));
+  const nome = "motivo-troca-" + ++idMotivo;
+  opcoes.forEach(([k, texto]) => {
+    const l = el("label", "motivo");
+    const r = el("input");
+    r.type = "radio";
+    r.name = nome;
+    r.value = k;
+    r.onchange = () => r.checked && aoEscolher(k);
+    l.append(r, el("span", null, texto));
+    box.append(l);
+  });
+  box.append(el("p", "hint motivo-falta", "Selecione o motivo para continuar."));
+  box.addEventListener("change", () => box.classList.add("escolhido"));
+  return box;
+}
+
 // Antes da revelação: quem deu o presente pede para trocar o jogo escolhido.
 // O admin vê só quem pediu e o motivo (nem o jogo, nem quem a pessoa tirou).
 function blocoTrocaPrevia(previa, meu) {
@@ -2352,21 +2373,19 @@ function blocoTrocaPrevia(previa, meu) {
     const f = el("form", "form-troca");
     f.noValidate = true;
     let motivo = null;
-    const motivos = el("div", "segmentado");
-    [
-      ["zerado", "A pessoa já zerou"],
-      ["nao_roda", "Não roda para ela"],
-    ].forEach(([k, t]) => {
-      const b = botao(t, k, () => {
-        motivo = k;
-        motivos.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-        ok.disabled = false;
-      });
-      motivos.append(b);
-    });
     const ok = botao("Solicitar troca", "primario");
     ok.type = "submit";
     ok.disabled = true;
+    const motivos = escolhaMotivo(
+      [
+        ["zerado", "A pessoa já zerou esse jogo"],
+        ["nao_roda", "O jogo não roda para ela"],
+      ],
+      (k) => {
+        motivo = k;
+        ok.disabled = false;
+      },
+    );
     f.append(
       el(
         "p",
@@ -2485,16 +2504,17 @@ function blocoTroca(p) {
     abrir.remove();
     const f = el("form", "form-troca");
     f.noValidate = true;
-    const motivos = el("div", "segmentado");
     let motivo = null;
-    Object.entries(MOTIVOS_TROCA).filter(([k]) => k !== "outro").forEach(([k, t]) => {
-      const b = botao(t[0].toUpperCase() + t.slice(1), k, () => {
+    const motivos = escolhaMotivo(
+      [
+        ["zerado", "Já zerei esse jogo"],
+        ["nao_roda", "O jogo não roda para mim"],
+      ],
+      (k) => {
         motivo = k;
-        motivos.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
         validar();
-      });
-      motivos.append(b);
-    });
+      },
+    );
     const txt = el("textarea");
     txt.maxLength = 300;
     txt.rows = 2;
