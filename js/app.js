@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211f";
+const VERSAO = "20261211g";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -3565,26 +3565,30 @@ function campo(rotulo, nome, tipo, valor, dica) {
   return l;
 }
 
+// Edição revelada: só o prazo para zerar ainda importa (fica dentro do card da edição)
+function blocoPrazo() {
+  const box = el("div", "pedidos-entrada");
+  box.append(el("h3", "mini", "Prazo para zerar"));
+  const f = el("form", "form-prazo");
+  f.noValidate = true;
+  const i = el("input");
+  i.type = "date";
+  i.name = "prazo";
+  i.value = edicao.prazo || "";
+  i.setAttribute("aria-label", "Zerar até");
+  const ok = semSom(botao("Salvar prazo", "primario"));
+  ok.type = "submit";
+  f.append(i, ok);
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    salvarDatas(f);
+  };
+  box.append(f);
+  return box;
+}
+
 function cartaoDatas() {
   const c = el("section", "cartao");
-  // edição revelada: só o prazo para zerar ainda importa
-  if (edicao.fase === "encerrado") {
-    c.append(el("h2", null, "Prazo para zerar"), el("p", "hint", "As outras datas já passaram. A próxima edição começa com datas novas."));
-    const f = el("form", "grade-datas");
-    f.noValidate = true;
-    f.append(campo("Zerar até", "prazo", "date", edicao.prazo, "Obrigatório"));
-    const acoes = el("div", "acoes");
-    const ok = semSom(botao("Salvar prazo", "primario"));
-    ok.type = "submit";
-    acoes.append(ok);
-    f.append(acoes);
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      salvarDatas(f);
-    };
-    c.append(f);
-    return c;
-  }
   c.append(
     el("h2", null, "Datas"),
     el("p", "hint", "Horário de Brasília. Campo vazio = sem prazo, e a data não aparece para a galera. Inscrição e escolha fecham sozinhas no horário."),
@@ -3846,10 +3850,11 @@ function viewAdmin() {
       );
       publicarCapas(edicao.ano, pares);
       c.append(acoes, el("p", "hint", "Edição encerrada. Para começar outra, use \"Abrir nova edição\" abaixo."));
+      c.append(blocoPrazo());
       if (nivelTroca()) c.append(painelTrocas());
     }
     app.append(c);
-    if (edicao.fase !== "encerrado" || colunasNovas) app.append(cartaoDatas());
+    if (edicao.fase !== "encerrado") app.append(cartaoDatas());
   }
 
   if (!edicao || edicao.fase === "encerrado") {

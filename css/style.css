@@ -1646,3 +1646,7 @@ details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
 /* bot do Discord (admin) */
 .bot-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bot-topo h2 { margin: 0; }
+
+/* prazo dentro do card da edição revelada */
+.form-prazo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.form-prazo input { max-width: 220px; }
