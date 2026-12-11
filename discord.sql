@@ -658,6 +658,46 @@ $$;
 revoke execute on function public.ao_postar_relatorio(int, text) from public, anon;
 grant execute on function public.ao_postar_relatorio(int, text) to authenticated;
 
+-- 🛠️ Ajuste nas edições antigas (2024, 2025...): status, jogo ou quem escolheu
+create or replace function ao_bot.ao_ajuste_historico() returns trigger
+language plpgsql security definer set search_path = public, ao_bot as $$
+declare
+  aj ao_bot.ajustes;
+  mudou text[] := '{}';
+  rot jsonb := '{"nao_comecou":"Não começou","jogando":"Jogando","zerado":"Zerou",
+                 "atrasado":"Zerou depois do prazo","desistiu":"Desistiu"}';
+  cor int;
+begin
+  begin
+    select * into aj from ao_bot.ajustes where id = 1;
+    if aj is null or not aj.avisar_status then return null; end if;
+    if new.status is distinct from old.status then
+      mudou := mudou || format('Status: %s → **%s**', rot ->> old.status, rot ->> new.status);
+    end if;
+    if new.jogo is distinct from old.jogo then
+      mudou := mudou || format('Jogo: %s → **%s**', old.jogo, new.jogo);
+    end if;
+    if new.escolheu is distinct from old.escolheu then
+      mudou := mudou || format('Escolhido por: %s → **%s**', nullif(old.escolheu, ''), nullif(new.escolheu, ''));
+    end if;
+    if cardinality(mudou) = 0 then return null; end if;
+    cor := case new.status when 'zerado' then 3923332 when 'atrasado' then 11832575
+                           when 'jogando' then 16765503 when 'desistiu' then 15548997 else 7254527 end;
+    perform ao_bot.enviar(ao_bot.embed(
+      format('🛠️ Ajuste no Amigo Oculto %s: %s', new.ano, new.nome),
+      format('🎮 %s', new.jogo) || E'\n' || array_to_string(mudou, E'\n'),
+      cor, '#/resultados'));
+  exception when others then
+    raise warning 'Discord: %', sqlerrm;
+  end;
+  return null;
+end $$;
+
+drop trigger if exists ao_bot_historico on public.ao_historico;
+create trigger ao_bot_historico
+  after update on public.ao_historico
+  for each row execute function ao_bot.ao_ajuste_historico();
+
 -- 🎉 Admin posta o resultado completo (uma vez por edição)
 create or replace function public.ao_postar_resultado(p_ano int)
 returns text language plpgsql security definer set search_path = public, ao_bot as $$
