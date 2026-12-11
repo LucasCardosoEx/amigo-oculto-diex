@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211d";
+const VERSAO = "20261211e";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -3375,7 +3375,15 @@ function cartaoHistorico(h, ed) {
       ["desistiu", "Desistiu"],
       ["nao_comecou", "—"],
     ].forEach(([k, t]) => {
-      const b = botao(t, k === h.status ? "on " + k : k, () => k !== h.status && salvarHist(h, { status: k }));
+      const b = botao(t, k === h.status ? "on " + k : k, async () => {
+        if (k === h.status) return;
+        const ok = await pergunta(
+          `Mudar o status de ${h.nome}?`,
+          `${h.jogo || "Sem jogo"}: de "${ROTULO_ADMIN[h.status] || h.status}" para "${ROTULO_ADMIN[k] || k}".`,
+          { ok: "Mudar", perigo: k === "desistiu", icone: "🛠️" },
+        );
+        if (ok) salvarHist(h, { status: k });
+      });
       b.title = k === "nao_comecou" ? "Não zerou / não começou" : k === "atrasado" ? "Zerou depois do prazo" : t;
       b.setAttribute("aria-pressed", String(k === h.status));
       g.append(b);
