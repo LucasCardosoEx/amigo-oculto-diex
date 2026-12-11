@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211a";
+const VERSAO = "20261211b";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -1147,11 +1147,23 @@ async function apagarSugestao(id) {
 }
 
 // Status: muda na tela na hora e desfaz se o banco recusar
+// Confirmação antes de mudar o status (o bot avisa no Discord)
+const CONFIRMA_STATUS = {
+  nao_comecou: ["Voltar para \"Não comecei\"?", "O seu progresso volta para o começo.", { ok: "Voltar", icone: "⏸️" }],
+  jogando: ["Começou a jogar?", "O bot avisa no Discord que você começou.", { ok: "Comecei", icone: "🎮" }],
+  zerado: ["Zerou mesmo?", "Só marque quando terminar o jogo. O bot avisa no Discord.", { ok: "Zerei!", icone: "🏆" }],
+  desistiu: ["Desistir do jogo?", "No relatório ele aparece em vermelho. Dá para mudar depois.", { ok: "Desisti", perigo: true, icone: "🏳️" }],
+};
+function confirmarStatus(status, jogo) {
+  const c = CONFIRMA_STATUS[status];
+  if (!c) return Promise.resolve(true);
+  return pergunta(c[0], (jogo ? jogo + ": " : "") + c[1], c[2]);
+}
+
 async function mudarStatus(status) {
   const meu = pares.find((p) => p.tirou === meuId());
   if (!meu || meu.status === status) return;
-  if (status === "desistiu" && !(await pergunta("Desistir do jogo?", "No relatório ele aparece em vermelho. Dá para mudar depois.", { ok: "Desisti", perigo: true, icone: "🏳️" })))
-    return;
+  if (!(await confirmarStatus(status, meu.jogo))) return;
   const antes = meu.status;
   meu.status = status;
   meu.status_em = new Date().toISOString();
@@ -2641,8 +2653,7 @@ function cartaoResultado() {
 // Status de uma edição anterior que ainda está no prazo (pela aba Resultados)
 async function mudarStatusDe(ed, par, status) {
   if (par.status === status) return;
-  if (status === "desistiu" && !(await pergunta("Desistir do jogo?", "No relatório ele aparece em vermelho. Dá para mudar depois.", { ok: "Desisti", perigo: true, icone: "🏳️" })))
-    return;
+  if (!(await confirmarStatus(status, par.jogo))) return;
   const antes = par.status;
   par.status = status;
   render(true);
@@ -3708,7 +3719,18 @@ function viewAdmin() {
     if (edicao.fase === "encerrado") {
       const acoes = el("div", "acoes");
       const bRel = botao("Baixar relatório (imagem)", "primario", () => baixarRelatorio(bRel));
-      acoes.append(bRel, botaoPostar(edicao, pares));
+      acoes.append(
+        botao("📣 Postar resultado no Discord", "primario", async () => {
+          const ok = await pergunta(
+            "Postar o resultado no Discord?",
+            "Manda a lista de quem recebeu qual jogo. Faça isso depois de terminar a revelação na call. Os avisos de status (começou, zerou) só começam depois disso.",
+            { ok: "Postar", icone: "📣" },
+          );
+          if (ok) await chamar("ao_postar_resultado", { p_ano: edicao.ano }, "Resultado postado no Discord! 🎉");
+        }),
+        bRel,
+        botaoPostar(edicao, pares),
+      );
       publicarCapas(edicao.ano, pares);
       c.append(acoes, el("p", "hint", "Edição encerrada. Para começar outra, use \"Abrir nova edição\" abaixo."));
       if (nivelTroca()) c.append(painelTrocas());

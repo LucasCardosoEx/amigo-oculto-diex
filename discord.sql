@@ -62,6 +62,21 @@ begin
   return found;
 end $$;
 
+-- O resultado só vai para o Discord quando o admin aperta o botão (depois da
+-- revelação na call). Até lá, nenhum aviso cita jogos daquela edição.
+create or replace function ao_bot.resultado_postado(p_ano int) returns boolean
+language sql stable security definer set search_path = ao_bot as $$
+  select exists (select 1 from ao_bot.enviados where chave = 'resultado-' || p_ano);
+$$;
+-- (uma vez só: as edições que já estavam reveladas antes do botão contam como postadas)
+do $$ begin
+  if ao_bot.primeira_vez('migracao-resultado') then
+    insert into ao_bot.enviados (chave)
+    select 'resultado-' || ano from public.ao_edicoes where fase = 'encerrado'
+    on conflict do nothing;
+  end if;
+end $$;
+
 create or replace function ao_bot.embed(titulo text, texto text, cor int, rota text default '')
 returns jsonb language plpgsql stable security definer set search_path = ao_bot as $$
 declare aj ao_bot.ajustes;
@@ -191,16 +206,10 @@ begin
       perform ao_bot.enviar(ao_bot.embed('↩️ Sorteio desfeito',
         'O sorteio foi desfeito e as inscrições reabriram. Um novo sorteio sai em breve.', 9807270));
     elsif old.fase = 'sorteado' and new.fase = 'encerrado' then
-      select string_agg(
-               case when p.jogo is not null
-                    then format('🎁 **%s** recebeu **%s** _(de %s)_', ao_bot.nick(p.tirou), p.jogo, ao_bot.nick(p.quem))
-                    else format('🎁 **%s**: %s não escolheu a tempo', ao_bot.nick(p.tirou), ao_bot.nick(p.quem)) end,
-               E'\n' order by p.ordem)
-        into linhas from public.ao_pares p where p.ano = e.ano;
+      -- sem a lista: ela sai pelo botão do admin depois da revelação na call
       perform ao_bot.enviar(ao_bot.embed(
-        format('🎉 Resultado do Amigo Oculto DiEx %s!', e.ano),
-        coalesce(linhas, '') || E'\n\n🏁 Agora é zerar até **' || to_char(e.prazo, 'DD/MM/YYYY') || '**!',
-        3923332, '#/resultados'));
+        format('🎁 A revelação do Amigo Oculto DiEx %s começou!', e.ano),
+        'Os presentes estão sendo abertos. O resultado completo sai aqui daqui a pouco 👀', 16732013));
     end if;
 
     -- todo mundo escolheu (só contagem)
@@ -347,7 +356,8 @@ begin
     if aj is null or not aj.avisar_status then return null; end if;
     select * into e from public.ao_edicoes where ano = new.ano;
     -- só edições reveladas com o prazo correndo (ajustes em edições antigas não avisam)
-    if e.fase <> 'encerrado' or (now() at time zone 'America/Sao_Paulo')::date > e.prazo then return null; end if;
+    if e.fase <> 'encerrado' or (now() at time zone 'America/Sao_Paulo')::date > e.prazo
+       or not ao_bot.resultado_postado(e.ano) then return null; end if;
     -- cada status só avisa uma vez por pessoa (evita spam de quem fica trocando)
     -- (depois de uma troca de jogo, o jogo novo avisa de novo)
     if not ao_bot.primeira_vez(format('status-%s-%s-%s', new.ano, new.tirou, new.status)
@@ -415,7 +425,7 @@ begin
   begin
     select * into aj from ao_bot.ajustes where id = 1;
     if aj is null or not aj.avisar_status then return null; end if;
-    if public.ao_fase(new.ano) <> 'encerrado' then return null; end if;
+    if public.ao_fase(new.ano) <> 'encerrado' or not ao_bot.resultado_postado(new.ano) then return null; end if;
     quem := ao_bot.nick(new.tirou);
     de   := ao_bot.nick(new.quem);
     if new.troca_status = 'aprovada' and old.troca_status is distinct from 'aprovada' then
@@ -534,7 +544,7 @@ begin
   -- todas as edições reveladas que ainda estão no prazo (ou acabaram ontem):
   -- a de 2026 continua recebendo lembretes mesmo depois de abrir a de 2027
   for e in select * from public.ao_edicoes
-            where fase = 'encerrado' and prazo >= hoje - 1 order by ano loop
+            where fase = 'encerrado' and prazo >= hoje - 1 and ao_bot.resultado_postado(ano) order by ano loop
   dias := e.prazo - hoje;
 
   -- 📆 resumo mensal (dia 1º), enquanto o prazo corre e se a revelação não foi nos últimos 7 dias
@@ -647,6 +657,35 @@ end;
 $$;
 revoke execute on function public.ao_postar_relatorio(int, text) from public, anon;
 grant execute on function public.ao_postar_relatorio(int, text) to authenticated;
+
+-- 🎉 Admin posta o resultado completo (uma vez por edição)
+create or replace function public.ao_postar_resultado(p_ano int)
+returns text language plpgsql security definer set search_path = public, ao_bot as $$
+declare aj ao_bot.ajustes; e public.ao_edicoes; linhas text;
+begin
+  if not public.eh_admin() then raise exception 'Só o admin.'; end if;
+  select * into e from public.ao_edicoes where ano = p_ano;
+  if e.fase is distinct from 'encerrado' then raise exception 'Só depois da revelação.'; end if;
+  select * into aj from ao_bot.ajustes where id = 1;
+  if aj is null or not aj.ligado then raise exception 'Os avisos do Discord estão desligados.'; end if;
+  if not ao_bot.primeira_vez('resultado-' || p_ano) then
+    raise exception 'O resultado desta edição já foi postado.';
+  end if;
+  select string_agg(
+           case when p.jogo is not null
+                then format('🎁 **%s** recebeu **%s** _(de %s)_', ao_bot.nick(p.tirou), p.jogo, ao_bot.nick(p.quem))
+                else format('🎁 **%s**: %s não escolheu a tempo', ao_bot.nick(p.tirou), ao_bot.nick(p.quem)) end,
+           E'\n' order by p.ordem)
+    into linhas from public.ao_pares p where p.ano = p_ano;
+  perform ao_bot.enviar(ao_bot.embed(
+    format('🎉 Resultado do Amigo Oculto DiEx %s!', p_ano),
+    coalesce(linhas, '') || E'\n\n🏁 Agora é zerar até **' || to_char(e.prazo, 'DD/MM/YYYY') || '**!',
+    3923332, '#/resultados'));
+  return 'Resultado postado no Discord.';
+end;
+$$;
+revoke execute on function public.ao_postar_resultado(int) from public, anon;
+grant execute on function public.ao_postar_resultado(int) to authenticated;
 
 drop function if exists ao_bot.testar();
 
