@@ -7,7 +7,7 @@
 
 const CFG = window.AO_CONFIG;
 // Versão deste código. Precisa ser igual ao versao.json e aos ?v= do index.html.
-const VERSAO = "20261211g";
+const VERSAO = "20261220a";
 const $ = (s) => document.querySelector(s);
 const BUCKET = "ao-capas";
 const PRINTS = "ao-prints";
@@ -2337,9 +2337,6 @@ function barraContagem() {
 const MOTIVOS_TROCA = { zerado: "já tinha zerado", nao_roda: "não roda", outro: "outro motivo" };
 const DIAS_TROCA = 7;
 
-function prazoTroca() {
-  return edicao && edicao.encerrado_em ? new Date(edicao.encerrado_em).getTime() + DIAS_TROCA * 86_400_000 : 0;
-}
 
 // Motivo da troca: uma escolha só (rádio). O botão de pedir fica travado até escolher.
 let idMotivo = 0;
@@ -2511,7 +2508,7 @@ function blocoTroca(p) {
     box.append(el("p", "hint", "O admin recusou a troca: esse continua sendo o seu jogo."));
     return box;
   }
-  if (p.troca_status || !nivelTroca() || Date.now() > prazoTroca() || edicaoAcabou(edicao)) return box;
+  if (p.troca_status || !nivelTroca() || edicaoAcabou(edicao)) return box;
   const abrir = botao("Já zerei / não roda? Pedir troca", "ghost pequeno", () => {
     abrir.remove();
     const f = el("form", "form-troca");
@@ -2537,7 +2534,7 @@ function blocoTroca(p) {
     txt.oninput = validar;
     validar();
     f.append(
-      el("p", "hint", `Só se você já zerou ou não roda mesmo. Dá para pedir só uma vez, até ${textoData(new Date(prazoTroca()).toISOString())}. Se o admin aprovar, ${perfil(p.quem).nick} escolhe outro jogo em até ${DIAS_TROCA} dias.`),
+      el("p", "hint", `Só se você já zerou ou não roda mesmo. Dá para pedir só uma vez. Se o admin aprovar, ${perfil(p.quem).nick} escolhe outro jogo em até ${DIAS_TROCA} dias.`),
       motivos,
       txt,
     );
@@ -3623,7 +3620,7 @@ function painelTrocas() {
   const pedidas = pares.filter((p) => p.troca_status === "pedida");
   box.append(el("h3", "mini", `Pedidos de troca de jogo (${pedidas.length})`));
   if (!pedidas.length) {
-    box.append(el("p", "hint", `Ninguém pediu. Quem recebeu pode pedir até ${textoData(new Date(prazoTroca()).toISOString())}.`));
+    box.append(el("p", "hint", `Ninguém pediu. Quem recebeu pode pedir enquanto o prazo para zerar não acabar.`));
     return box;
   }
   const ul = el("ul", "lista-admin");

@@ -1004,7 +1004,7 @@ $$;
 
 -- ---------------------------------------------------------------------
 -- 6h) Troca do jogo depois da revelação ("já zerei" / "não roda")
---   1. quem RECEBEU pede em até 7 dias depois da revelação (uma vez só)
+--   1. quem RECEBEU pede enquanto o prazo para zerar não acabou (uma vez só)
 --   2. o admin aprova ou recusa
 --   3. aprovada: quem DEU escolhe outro jogo em até 7 dias
 --   4. plano B: passou o prazo sem escolher, quem recebeu escolhe sozinho
@@ -1050,8 +1050,8 @@ begin
   if eu is null then raise exception 'Entre com o Discord primeiro.'; end if;
   select * into e from public.ao_edicoes where ano = p_ano;
   if e.fase is distinct from 'encerrado' then raise exception 'A troca só abre depois da revelação.'; end if;
-  if now() > e.encerrado_em + interval '7 days' then
-    raise exception 'O prazo para pedir troca (7 dias depois da revelação) acabou.';
+  if public.ao_edicao_passada(p_ano) then
+    raise exception 'O prazo desta edição já acabou.';
   end if;
   if p_motivo not in ('zerado', 'nao_roda', 'outro') then raise exception 'Motivo inválido.'; end if;
   if char_length(coalesce(p_texto, '')) > 300 then raise exception 'Texto grande demais.'; end if;
