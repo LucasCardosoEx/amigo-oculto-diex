@@ -1650,3 +1650,35 @@ details.perfil-recolhido[open] > summary { margin-bottom: 12px; }
 /* prazo dentro do card da edição revelada */
 .form-prazo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .form-prazo input { max-width: 220px; }
+
+/* ===== aviso de mudança de endereço ===== */
+.mudanca-faixa {
+  position: sticky; top: 0; z-index: 9000;
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center;
+  padding: 12px 16px; background: #d61f2c; color: #fff; font-weight: 800; font-size: 16px; text-align: center;
+  box-shadow: 0 4px 18px rgba(214, 31, 44, 0.45);
+}
+.mudanca-faixa-link { color: #fff; background: rgba(0, 0, 0, 0.25); padding: 4px 12px; border-radius: 999px; text-decoration: underline; }
+.mudanca-fundo {
+  position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 16px;
+  background: rgba(10, 0, 4, 0.82); backdrop-filter: blur(3px);
+}
+.mudanca-janela {
+  width: min(520px, 100%); background: #1c0d13; color: #fff; text-align: center;
+  border: 3px solid #ff3b47; border-radius: 18px; padding: 28px 22px 22px;
+  box-shadow: 0 0 0 6px rgba(255, 59, 71, 0.18), 0 20px 60px rgba(0, 0, 0, 0.6);
+  display: grid; gap: 12px; justify-items: center; animation: mudanca-entra 0.35s ease-out;
+}
+.mudanca-icone { font-size: 56px; line-height: 1; animation: mudanca-pisca 1s ease-in-out infinite alternate; }
+.mudanca-janela h2 { margin: 0; font-size: 28px; color: #ff5a63; }
+.mudanca-janela p { margin: 0; color: #f3dede; }
+.mudanca-endereco { background: #2b1219; border: 1px dashed #ff5a63; border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; font-weight: 700; }
+.mudanca-endereco a { color: #ffd34d; }
+.mudanca-ir {
+  display: block; width: 100%; background: #e0222f; color: #fff; font-weight: 800; font-size: 18px;
+  padding: 14px; border-radius: 12px; text-decoration: none; box-shadow: 0 4px 0 #8f0f18;
+}
+.mudanca-ir:hover { background: #f02b38; }
+.mudanca-ficar { background: none; border: 0; color: #d9b9bd; text-decoration: underline; cursor: pointer; font-size: 14px; }
+@keyframes mudanca-entra { from { transform: scale(0.9); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mudanca-pisca { to { transform: scale(1.15); } }
